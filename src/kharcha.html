@@ -743,7 +743,7 @@ function txSheet(t,isNew,extra){
   '<div class="field"><label for="fnotes">Note (optional)</label><input class="inp" id="fnotes" value="'+esc(t.notes||"")+'" placeholder="Anything to remember"></div>'+
   '<label class="row small" style="margin-bottom:14px;gap:8px"><input type="checkbox" id="frev"'+(t.status==="review"?" checked":"")+' style="width:18px;height:18px"> Needs review (not counted yet)</label>'+
   '<div id="dupwarn"></div><div class="row" style="flex-wrap:nowrap">'+(isNew?"":'<button type="button" class="btn danger" data-act="deltx" data-id="'+esc(t.id)+'" aria-label="Delete">'+ICON.trash+'</button>')+'<button type="submit" class="btn primary block" style="flex:1">'+(isNew?"Save":"Save changes")+'</button></div>'+
-  (isNew?"":'<div class="muted small" style="margin-top:10px">Source: '+esc(t.source||"Manual")+'</div>')+'</form>';
+  (isNew||t.recId||t.type==="refund"?"":'<button type="button" class="btn block" style="margin-top:10px" data-act="mkrec" data-id="'+esc(t.id)+'">🔁 इसे Recurring बनाएँ</button>')+(isNew?"":'<div class="muted small" style="margin-top:10px">Source: '+esc(t.source||"Manual")+'</div>')+'</form>';
   openSheet(html,sh=>{
     let type=t.type,catSel=t.cat,catTouched=!isNew;
     const amt=$("#famt"),desc=$("#fdesc");if(isNew&&!t.amount)setTimeout(()=>amt.focus(),60);
@@ -960,7 +960,7 @@ function recEditSheet(id){
   openSheet('<div class="shead"><h3>'+(isNew?"New recurring payment":"Edit recurring payment")+'</h3>'+closeBtn+'</div><form id="rf"><div class="field"><label for="rn">Name</label><input class="inp" id="rn" value="'+esc(r.name)+'" placeholder="e.g. Rent, SIP, Netflix" required></div>'+
    '<div class="grid2"><div class="field"><label for="ra">Amount (₹)</label><input class="inp num" id="ra" inputmode="decimal" value="'+esc(r.amount)+'" required></div><div class="field"><label for="rq">Repeats</label><select class="inp" id="rq">'+[["monthly","Monthly"],["weekly","Weekly"],["quarterly","Every 3 months"],["yearly","Yearly"]].map(([k,l])=>'<option value="'+k+'"'+(r.freq===k?" selected":"")+'>'+l+'</option>').join("")+'</select></div></div>'+
    '<div class="grid2"><div class="field"><label for="rd">Day of month</label><input class="inp num" id="rd" type="number" min="1" max="31" value="'+esc(r.day)+'"></div><div class="field"><label for="rmo">Month (yearly)</label><select class="inp" id="rmo">'+MONL.map((m,i)=>'<option value="'+(i+1)+'"'+(+r.month===i+1?" selected":"")+'>'+m+'</option>').join("")+'</select></div></div>'+
-   '<div class="field"><span class="flabel">Category</span>'+catChips("expense",r.cat)+'</div>'+
+   '<div class="field"><span class="flabel">Category</span>'+catChips(kindOf(r.type||"expense"),r.cat)+'</div>'+
    '<div class="grid2"><div class="field"><label for="rp">Payment method</label><select class="inp" id="rp"><option value="">Not set</option>'+st().pms.map(p=>'<option'+(p===r.pm?" selected":"")+'>'+esc(p)+'</option>').join("")+'</select></div><div class="field"><label for="rs">Starts</label><input class="inp" type="date" id="rs" value="'+esc(r.start)+'"></div></div>'+
    '<div class="field"><label for="re">Ends (optional)</label><input class="inp" type="date" id="re" value="'+esc(r.end||"")+'"></div>'+
    '<label class="row small" style="margin-bottom:14px;gap:8px"><input type="checkbox" id="ract"'+(r.active!==false?" checked":"")+' style="width:18px;height:18px"> Active</label>'+
@@ -968,10 +968,10 @@ function recEditSheet(id){
     let c=r.cat;sh.addEventListener("click",e=>{const b=e.target.closest("[data-cat]");if(b){c=b.dataset.cat;sh.querySelectorAll("[data-cat]").forEach(x=>x.classList.toggle("on",x===b))}});
     $("#rf").onsubmit=e=>{e.preventDefault();const a=r2(parseFloat(String($("#ra").value).replace(/[,₹\s]/g,"")));if(!(a>0)){toast("Enter an amount");return}
       const nr=Object.assign({},r,{name:$("#rn").value.trim(),amount:a,freq:$("#rq").value,day:Math.min(31,Math.max(1,+$("#rd").value||1)),month:+$("#rmo").value,cat:c,pm:$("#rp").value,start:$("#rs").value||todayStr(),end:$("#re").value||"",active:$("#ract").checked});
-      saveSettings(s=>{s.recurring=s.recurring||{};s.recurring[nr.id]=nr});toast("Saved");recurringSheet()};
+      const lt=nr._tx;delete nr._tx;saveSettings(s=>{s.recurring=s.recurring||{};s.recurring[nr.id]=nr});if(lt){const tx=txList().find(x=>x.id===lt);if(tx)writeTxs([Object.assign({},tx,{recId:nr.id})])}toast(isNew?"Recurring बन गया · हर बार Due this month में दिखेगा":"Saved");recurringSheet()};
     const del=$("#rdel");if(del)del.onclick=()=>{saveSettings(s=>{if(s.recurring[r.id])s.recurring[r.id].removed=true});toast("Recurring payment removed","Undo",()=>saveSettings(s=>{if(s.recurring[r.id])delete s.recurring[r.id].removed}));recurringSheet()}})}
 function markPaid(rid,date){const r=(st().recurring||{})[rid];if(!r)return;const t=todayStr();const d=date<=t?(monthOf(date)===monthOf(t)&&date<t?t:date):t;
-  const tx={id:uid(),type:"expense",amount:+r.amount,desc:r.name,cat:r.cat,pm:r.pm||"",date:monthOf(date)===monthOf(t)?t:date,status:"posted",notes:"",tags:[],source:"Recurring",recId:rid,createdAt:Date.now()};
+  const tx={id:uid(),type:r.type||"expense",amount:+r.amount,desc:r.name,cat:r.cat,pm:r.pm||"",date:monthOf(date)===monthOf(t)?t:date,status:"posted",notes:"",tags:[],source:"Recurring",recId:rid,createdAt:Date.now()};
   writeTxs([tx]);saveSettings(s=>{s.recurring[rid].paid=Object.assign({},s.recurring[rid].paid,{[date]:tx.id})});
   toast(r.name+" marked paid","Undo",()=>unmarkPaid(rid,date))}
 function unmarkPaid(rid,date){const r=(st().recurring||{})[rid];if(!r)return;const p=(r.paid||{})[date];if(p&&p!=="skip"){const t=txList().find(x=>x.id===p);if(t)writeTxs([Object.assign({},t,{deleted:true,delAt:Date.now()})])}saveSettings(s=>{const pd=Object.assign({},s.recurring[rid].paid);delete pd[date];s.recurring[rid].paid=pd})}
@@ -1377,6 +1377,7 @@ document.addEventListener("click",e=>{
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
+    case "mkrec":{const t=find(id);if(!t)return;recEditSheet({name:t.desc||cat(t.cat).name,amount:t.amount,cat:t.cat,pm:t.pm||"",freq:"monthly",day:+t.date.slice(8),month:+t.date.slice(5,7),start:t.date,type:t.type,paid:{[t.date]:t.id},_tx:t.id});break}
     case "sugadd":{const s=suggestRecurring().find(x=>x.key===b.dataset.k);if(s)recEditSheet({name:s.name,amount:s.amount,cat:s.cat,pm:s.pm,day:s.day});break}
     case "sugno":saveSettings(s=>{s.dismissed=Object.assign({},s.dismissed,{[b.dataset.k]:1})});setTimeout(recurringSheet,0);break;
     case "paid":markPaid(id,b.dataset.d);break;
