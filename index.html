@@ -708,6 +708,7 @@ function viewBudget(){
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
+const APP_VERSION="1.0.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -715,6 +716,7 @@ function viewMore(){
   h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords",(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google Drive backup & Gmail",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Off · tap to set up"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so keep a backup in Google Drive. Last backup: "+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
+  h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
   if(S.seed)h+='<section class="panel"><div class="ph"><h2>Old My Expenses data</h2></div><div class="muted small" style="margin-bottom:10px">'+(S.seed.rows||[]).length+' entries from your Excel export. Bringing them in again skips the ones already here.</div><button class="btn" data-act="importSeed">Bring in old data</button></section>';
   return h;
 }
@@ -1387,6 +1389,7 @@ document.addEventListener("click",e=>{
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
+    case "chkupd":{toast("Checking for update…");navigator.serviceWorker.getRegistration().then(r=>r?r.update().then(()=>{if(!r.installing&&!r.waiting)toast("You have the latest version ("+APP_VERSION+")")}):toast("You have the latest version ("+APP_VERSION+")")).catch(()=>toast("Could not check, no internet?"));break}
     case "mkrec":{const t=find(id);if(!t)return;recEditSheet({name:t.desc||cat(t.cat).name,amount:t.amount,cat:t.cat,pm:t.pm||"",freq:"monthly",day:+t.date.slice(8),month:+t.date.slice(5,7),start:t.date,type:t.type,paid:{[t.date]:t.id},_tx:t.id});break}
     case "sugadd":{const s=suggestRecurring().find(x=>x.key===b.dataset.k);if(s)recEditSheet({name:s.name,amount:s.amount,cat:s.cat,pm:s.pm,day:s.day});break}
     case "sugno":saveSettings(s=>{s.dismissed=Object.assign({},s.dismissed,{[b.dataset.k]:1})});setTimeout(recurringSheet,0);break;
