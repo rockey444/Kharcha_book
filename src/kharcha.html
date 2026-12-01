@@ -583,6 +583,7 @@ function viewHome(){
   if(S.mode==="local"&&!window.__PWA)h+='<div class="banner"><span>Saving on this device only. Open the app while signed in to Claude to keep your data safe in your account.</span></div>';
   if(window.__PWA){const n=txList().length;const lb=lsGet("kb.lastBackup",0);
     if(!n)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Bring in your old entries: pick the Excel file from My Expenses (it is in your Google Drive) or a Kharcha Book backup.</span><button class="btn sm primary" data-act="import">Import</button></div>';
+    else if(GD.on()&&!GD.token()&&(driveDue()||GM.on())&&Date.now()-lsGet("kb.gLast",0)>60*60000)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>Google से जुड़ाव रुका है.</b> एक tap करें, फिर बैकअप, Gmail के खर्चे और बदलाव अपने आप आ जाएँगे.</span><button class="btn sm primary" data-act="gsync">Sync करें</button></div>';
     else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> की PDF पर password है. एक बार डाल दें, फिर हर महीने अपने आप मिलान होगा.</span><button class="btn sm primary" data-act="pdfpw">Password डालें</button></div>';
     else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Google Drive auto-backup is off.</b> Your data lives only on this phone. Turn it on once and backups happen on their own.</span><button class="btn sm primary" data-act="drive">Set up</button></div>';
     else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
@@ -1361,6 +1362,7 @@ document.addEventListener("click",e=>{
     case "setlimit":limitSheet();break;
     case "smartlim":smartLimitSheet();break;
     case "pdfpw":pdfPwSheet();break;
+    case "gsync":lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>driveInbox()).then(()=>{render();toast("Sync हो गया")}).catch(e=>toast(e.message==="need_tap"?"Google से अनुमति नहीं मिली, फिर दबाएँ":e.message));break;
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
