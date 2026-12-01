@@ -695,7 +695,7 @@ function viewBudget(){
   h+='<div class="muted small" style="margin-top:10px">Spending counts posted purchases minus refunds. Transfers and entries in review are left out.</div></section>';
   // category limits
   const bc=byCat(monthTx(m));const rows=cats("expense").map(c=>{const L=catLimit(m,c.id);const sp=(bc.find(x=>x.id===c.id)||{v:0}).v;return {c,L,sp}}).filter(x=>x.L.total>0);
-  h+='<section class="panel"><div class="ph"><h2>Category limits</h2><button class="btn sm" data-act="catlimit">Set category limit</button></div>';
+  h+='<section class="panel"><div class="ph"><h2>Category limits</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="smartlim">पिछले खर्च से</button><button class="btn sm" data-act="catlimit">Set limit</button></div></div>';
   if(!rows.length)h+='<div class="empty">No category limits yet. Recurring payments add to their category limit on their own.</div>';
   for(const x of rows){const pct=x.sp/x.L.total*100;const rem=r2(x.L.total-x.sp);
     h+='<div class="catrow"><div style="min-width:0"><div class="catname"><span class="dot" style="background:'+esc(x.c.color)+'"></span><span>'+esc(x.c.name)+'</span></div><div class="muted small num">'+inr(x.sp)+' spent · '+[x.L.base?inr(x.L.base)+" base":null,x.L.rec?inr(x.L.rec)+" recurring":null].filter(Boolean).join(" + ")+'</div><div class="small num '+(rem<0?"neg":"pos")+'" style="font-weight:600">'+(rem<0?inr(-rem)+" over":inr(rem)+" remaining")+'</div></div><button class="btn sm ghost" data-act="catlimit" data-id="'+esc(x.c.id)+'" style="flex-direction:column;height:auto;padding:6px 8px;align-items:flex-end;gap:0"><span class="muted" style="font-size:11.5px;font-weight:500">Limit</span><span class="num" style="font-size:16px">'+inr(x.L.total)+'</span></button><div class="prog '+(pct>100?"over":pct>80?"warn":"")+'"><i style="width:'+Math.min(100,pct)+'%"></i></div></div>'}
@@ -912,6 +912,29 @@ function aiKeySheet(){const key=lsGet("kb.apiKey","");const model=lsGet("kb.mode
     const kt=$("#ktest");if(kt)kt.onclick=async()=>{save();const o=$("#kres");o.innerHTML='<div class="muted small">Checking…</div>';
       try{const c=await claudeClient();const m=await c.messages.create({model:$("#amodel").value,max_tokens:200,messages:[{role:"user",content:"Reply with just: ठीक है"}]});o.innerHTML='<div class="banner" style="background:var(--good-soft)">Claude जुड़ गया ✓</div>'}catch(e){o.innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(aiErr(e))+'</div>'}}})}
 
+
+/* limits from history: average of the last 3 finished months that have entries */
+function histMonths(){const cur=monthOf(todayStr());const have=new Set(txList().filter(posted).map(t=>monthOf(t.date)));const out=[];for(let i=1;i<=12&&out.length<3;i++){const m=addMonths(cur,-i);if(have.has(m))out.push(m)}return out}
+function niceUp(v){const step=v>=20000?1000:v>=5000?500:v>=1000?100:50;return Math.ceil(v/step)*step}
+function suggestLimits(){const ms=histMonths();if(!ms.length)return {ms,rows:[],monthly:0};const tot={};let net=0;
+  for(const m of ms){for(const x of byCat(monthTx(m)))tot[x.id]=(tot[x.id]||0)+x.v;net+=sums(monthTx(m)).net}
+  const cur=monthOf(todayStr());
+  const rows=cats("expense").map(c=>{const avg=r2((tot[c.id]||0)/ms.length);const rec=recurringForCat(cur,c.id);const base=avg>0?Math.max(0,niceUp(avg*1.1)-rec):0;return {c,avg,rec,base}}).filter(x=>x.avg>0).sort((a,b)=>b.avg-a.avg);
+  return {ms,rows,monthly:net>0?niceUp(net/ms.length*1.05):0}}
+function smartLimitSheet(){const S2=suggestLimits();const b=st().budget.cats||{};
+  if(!S2.rows.length){toast("पिछले महीनों का डेटा नहीं मिला");return}
+  const mnames=S2.ms.map(m=>mLabel(m).split(" ")[0]).reverse().join(", ");
+  openSheet('<div class="shead"><h3>पिछले खर्च से लिमिट</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">'+esc(mnames)+' के औसत खर्च पर 10% गुंजाइश जोड़कर लिमिट रखी है. कोई भी रकम बदल सकते हैं. खाली छोड़ेंगे तो उस कैटेगरी की लिमिट हट जाएगी. हर महीने के recurring payments (जैसे subscriptions) अपने आप ऊपर से जुड़ते हैं.</div>'+
+  '<div class="field"><label for="slm">पूरे महीने की लिमिट (औसत खर्च '+inr(Math.round(S2.monthly/1.05))+')</label><input class="inp num" id="slm" inputmode="decimal" value="'+esc(st().budget.monthly||S2.monthly)+'"></div>'+
+  S2.rows.map(x=>'<div class="catrow" style="gap:10px"><div style="min-width:0;flex:1"><div class="catname"><span class="dot" style="background:'+esc(x.c.color)+'"></span><span>'+esc(x.c.name)+'</span></div><div class="muted small num">औसत '+inr(Math.round(x.avg))+'/महीना'+(x.rec?' · recurring '+inr(x.rec)+' अलग से':'')+(b[x.c.id]?' · अभी '+inr(b[x.c.id]):'')+'</div></div><input class="inp num sl" data-c="'+esc(x.c.id)+'" inputmode="decimal" style="width:110px;text-align:right" value="'+esc(b[x.c.id]!=null?b[x.c.id]:(x.base||""))+'"></div>').join("")+
+  '<div class="row" style="margin-top:14px;flex-wrap:nowrap"><button class="btn" id="slsug">सुझाई गई रकम भरें</button><button class="btn primary block" id="slsave" style="flex:1">सब सेव करें</button></div>',()=>{
+    $("#slsug").onclick=()=>{document.querySelectorAll(".sl").forEach(i=>{const x=S2.rows.find(r=>r.c.id===i.dataset.c);i.value=x&&x.base?x.base:""});$("#slm").value=S2.monthly||""};
+    $("#slsave").onclick=()=>{const num=v=>r2(parseFloat(String(v).replace(/[,₹\s]/g,"")));const ml=num($("#slm").value);
+      saveSettings(s=>{s.budget.cats=s.budget.cats||{};document.querySelectorAll(".sl").forEach(i=>{const v=num(i.value);if(v>0)s.budget.cats[i.dataset.c]=v;else delete s.budget.cats[i.dataset.c]});s.budget.monthly=ml>0?ml:null});closeSheet();toast("लिमिट सेव हो गईं")}})}
+function autoLimitsOnce(){if(lsGet("kb.autoLim",false))return;const b=st().budget.cats||{};if(Object.keys(b).some(k=>+b[k]>0)){lsSet("kb.autoLim",true);return}
+  const S2=suggestLimits();if(!S2.rows.length)return;lsSet("kb.autoLim",true);
+  saveSettings(s=>{s.budget.cats=s.budget.cats||{};for(const x of S2.rows)if(x.base>0)s.budget.cats[x.c.id]=x.base;if(!s.budget.monthly&&S2.monthly)s.budget.monthly=S2.monthly});
+  toast("पिछले "+S2.ms.length+" महीनों के खर्च से कैटेगरी लिमिट बन गईं. Budget में बदल सकते हैं.")}
 /* budget sheets */
 function limitSheet(){openSheet('<div class="shead"><h3>Monthly spending limit</h3>'+closeBtn+'</div><div class="amt-wrap"><input class="amt-inp num" id="lim" inputmode="decimal" value="'+esc(st().budget.monthly||"")+'" placeholder="0"></div><div class="hint">Applies to every month. Leave empty to remove.</div><button class="btn primary block" id="lsave">Save limit</button>',()=>{
   $("#lsave").onclick=()=>{const v=r2(parseFloat(String($("#lim").value).replace(/[,₹\s]/g,"")));saveSettings(s=>{s.budget.monthly=v>0?v:null});closeSheet();toast(v>0?"Limit set to "+inr(v):"Limit removed")}})}
@@ -1229,6 +1252,7 @@ document.addEventListener("click",e=>{
     case "restoreall":{const l=trashTx().filter(t=>!t.movedTo);writeTxs(l.map(t=>Object.assign({},t,{deleted:false})));toast(l.length+" restored");closeSheet();break}
     case "purgeall":{if(b.dataset.sure){purgeTxs(trashTx());toast("Deleted forever");closeSheet()}else{b.dataset.sure="1";b.textContent="Tap again to confirm"}break}
     case "setlimit":limitSheet();break;
+    case "smartlim":smartLimitSheet();break;
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
@@ -1260,7 +1284,7 @@ function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);const q=new URLSearchParams(location.search),sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);const q=new URLSearchParams(location.search),sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>{r.addEventListener("updatefound",()=>{const w=r.installing;w&&w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller){const b=document.getElementById("toastbox");if(b)b.innerHTML='<div class="toast" role="status"><span>A new version is ready.</span><button onclick="location.reload()">Update</button></div>'}})})}).catch(()=>{}))}</script></body></html>
