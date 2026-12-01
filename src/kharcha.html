@@ -1108,7 +1108,7 @@ async function driveBackupNow(interactive){if(_driveBusy||!GD.on())return false;
 /* Drive inbox: a "Kharcha Book inbox….json" file dropped into the Backup folder (by you or by Claude) is added once, then moved to trash */
 let _inBusy=false;
 async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())return 0;_inBusy=true;
-  try{const folder=await driveFolder();const q=encodeURIComponent("'"+folder+"' in parents and (name contains 'Kharcha Book inbox' or name contains 'Kharcha Book changes') and trashed=false");
+  try{const folder=await driveFolder();const q=encodeURIComponent("'"+folder+"' in parents and (name contains 'Kharcha Book inbox' or name contains 'Kharcha Book changes' or name contains 'Kharcha Book fix') and trashed=false");
     const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,name)")).json();const done=new Set(lsGet("kb.inboxDone",[])||[]);let added=0;
     for(const f of j.files||[]){if(done.has(f.id))continue;let data;try{data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json()}catch(e){if(e.message==="need_tap")throw e;continue}
       const have=new Set(allTx().map(t=>t.id));const list=(data.transactions||data||[]).filter(t=>t&&t.id&&t.date&&+t.amount>0&&!have.has(t.id)&&!txList().some(o=>o.type===(t.type||"expense")&&Math.abs(o.amount-t.amount)<0.005&&o.date===t.date&&o.cat===t.cat))
