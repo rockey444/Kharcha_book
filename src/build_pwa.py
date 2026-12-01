@@ -1,0 +1,36 @@
+import re,sys,json,hashlib
+src=open('app/kharcha.html').read()
+src=src.replace('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js','xlsx.full.min.js')
+title_end=src.index('</title>')+len('</title>')
+head_extra='''
+<meta name="theme-color" content="#0F5B4C" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16201D" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kharcha Book">
+<meta name="description" content="Personal expense tracker in rupees">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>window.__PWA=true;</script>'''
+reset='<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>'
+body=src[:title_end]+head_extra+src[title_end:]
+ver=hashlib.sha1(body.encode()).hexdigest()[:10]
+sw_reg='''<script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>{r.addEventListener("updatefound",()=>{const w=r.installing;w&&w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller){const b=document.getElementById("toastbox");if(b)b.innerHTML='<div class="toast" role="status"><span>A new version is ready.</span><button onclick="location.reload()">Update</button></div>'}})})}).catch(()=>{}))}</script>'''
+html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'+reset+body.replace('<header class="top">','</head><body><header class="top">',1)+sw_reg+'</body></html>'
+# move <title>..style to head: everything before <header is head content already (title, meta, link, style)
+open('pwa/index.html','w').write(html)
+manifest={"name":"Kharcha Book","short_name":"Kharcha Book","description":"Personal expense tracker in rupees","id":"./","start_url":"./?source=pwa","scope":"./","display":"standalone","orientation":"portrait","background_color":"#F3F5F2","theme_color":"#0F5B4C","lang":"en-IN","categories":["finance","productivity"],
+ "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}],
+ "shortcuts":[{"name":"Add expense","short_name":"Add","url":"./?action=add","icons":[{"src":"icon-192.png","sizes":"192x192"}]},{"name":"Quick add","url":"./?action=quick","icons":[{"src":"icon-192.png","sizes":"192x192"}]}]}
+json.dump(manifest,open('pwa/manifest.webmanifest','w'),indent=1)
+sw='''const C="kb-%s";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png"];
+self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
+self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET")return;const u=new URL(r.url);
+ if(r.mode==="navigate"){e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(C).then(c=>c.put("index.html",cp));return res}).catch(()=>caches.match("index.html")));return}
+ if(u.origin===location.origin){e.respondWith(caches.match(r,{ignoreSearch:true}).then(m=>m||fetch(r)));return}
+ if(u.hostname.endsWith("fonts.googleapis.com")||u.hostname.endsWith("fonts.gstatic.com")){e.respondWith(caches.open(C+"-fonts").then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{c.put(r,res.clone());return res}))))}
+});'''%ver
+open('pwa/sw.js','w').write(sw)
+print('built',ver,len(html))
