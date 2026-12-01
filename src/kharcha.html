@@ -667,7 +667,7 @@ function viewTxns(){
 }
 function schedRow(x){const r=x.r;const pill=x.status==="paid"?'<span class="pill p-paid">Paid</span>':x.status==="skip"?'<span class="pill p-skip">Skipped</span>':x.status==="late"?'<span class="pill p-late">Overdue</span>':'<span class="pill p-due">Due '+dShort(x.date)+'</span>';
   const btns=x.status==="due"||x.status==="late"?'<button class="btn sm primary" data-act="paid" data-id="'+esc(r.id)+'" data-d="'+x.date+'">Paid</button><button class="btn sm ghost" data-act="skip" data-id="'+esc(r.id)+'" data-d="'+x.date+'" aria-label="Skip this time">Skip</button>':'<button class="btn sm ghost" data-act="unpaid" data-id="'+esc(r.id)+'" data-d="'+x.date+'">Undo</button>';
-  return '<div class="sched"><div class="grow"><b>'+esc(r.name)+'</b><span class="muted small">'+pill+' '+esc(cat(r.cat).name)+' · '+inr(+r.amount||0)+'</span></div><div class="row" style="flex-wrap:nowrap;gap:4px">'+btns+'</div></div>'}
+  return '<div class="sched"><div class="grow" data-act="recedit" data-id="'+esc(r.id)+'" style="cursor:pointer" title="Edit"><b>'+esc(r.name)+' <span class="muted" style="font-weight:500;font-size:12px">✎ बदलें</span></b><span class="muted small">'+pill+' '+esc(cat(r.cat).name)+' · '+inr(+r.amount||0)+'</span></div><div class="row" style="flex-wrap:nowrap;gap:4px">'+btns+'</div></div>'}
 function viewIncome(){
   let h='<div class="pagehead"><div><h1>Income</h1><div class="sub">'+periodName()+'</div></div><button class="btn sm primary" data-act="addinc">+ Add income</button></div>'+monthBar();
   const list=periodTx().filter(t=>t.type==="income");const s=sums(periodTx());
