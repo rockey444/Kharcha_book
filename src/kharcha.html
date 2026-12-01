@@ -1135,6 +1135,9 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   if(fx&&!/(?:rs\.?|inr|₹)\s*[\d,]/i.test(clean)){const cur=(isNaN(parseFloat(fx[1]))?fx[1]:fx[2]).toLowerCase(),v=parseFloat((isNaN(parseFloat(fx[1]))?fx[2]:fx[1]).replace(/,/g,""));
     p.amount=r2(v*(FX[cur]||92.6));fxNote="विदेशी करंसी: "+cur.toUpperCase()+" "+v+". रुपये में रकम अंदाज़न है, card bill आने पर ठीक कर लें."}
   if(!p.amount||p.amount<=0)return null;
+  /* credit-card bill payments: the spends were already counted card by card, so a bill payment is only a transfer (never counted as spending) */
+  if(/thank you for (?:your )?payment|payment (?:of [^.]{0,40})?(?:has been |is )?received|received (?:a |your )?payment|credited to your [^.]{0,30}credit card/i.test(all)&&/card/i.test(all))return null;
+  if(/credit ?card (?:bill|dues|payment)|card ?bill|towards (?:your )?[^.]{0,30}credit card|\bcred\b|cred\.club|@cred|billdesk.*card|card ?payment/i.test(all)&&p.type!=="refund"){p.type="transfer";p.cat="cardpay";p.desc=p.desc||"Credit card bill"}
   if(!/debited|credited|spent|paid|withdrawn|sent|transferred|refund|revers|purchase|transaction of|used for|used at/i.test(all))return null;
   const d=new Date(+msg.internalDate||Date.now());p.date=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
   if(!p.desc){const from=(H.from||"").replace(/<.*>/,"").replace(/"/g,"").trim();p.desc=from||"Bank alert"}
