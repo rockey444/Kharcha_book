@@ -1116,13 +1116,15 @@ async function driveBackupNow(interactive){if(_driveBusy||!GD.on())return false;
 /* Drive inbox: a "Kharcha Book inbox….json" file dropped into the Backup folder (by you or by Claude) is added once, then moved to trash */
 let _inBusy=false;
 async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())return 0;_inBusy=true;
-  try{const folder=await driveFolder();const q=encodeURIComponent("'"+folder+"' in parents and name contains 'Kharcha Book inbox' and trashed=false");
+  try{const folder=await driveFolder();const q=encodeURIComponent("'"+folder+"' in parents and (name contains 'Kharcha Book inbox' or name contains 'Kharcha Book changes') and trashed=false");
     const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,name)")).json();const done=new Set(lsGet("kb.inboxDone",[])||[]);let added=0;
     for(const f of j.files||[]){if(done.has(f.id))continue;let data;try{data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json()}catch(e){if(e.message==="need_tap")throw e;continue}
       const have=new Set(allTx().map(t=>t.id));const list=(data.transactions||data||[]).filter(t=>t&&t.id&&t.date&&+t.amount>0&&!have.has(t.id)&&!txList().some(o=>o.type===(t.type||"expense")&&Math.abs(o.amount-t.amount)<0.005&&o.date===t.date&&o.cat===t.cat))
         .map(t=>Object.assign({type:"expense",status:"posted",notes:"",tags:[],source:"Claude",pm:""},t,{amount:r2(+t.amount),createdAt:Date.now()}));
       if(list.length){await writeTxs(list);added+=list.length}
       const rm=(data.remove||[]).map(r=>txList().find(o=>o.date===r.date&&Math.abs(o.amount-r.amount)<0.005&&(!r.desc||norm(o.desc)===norm(r.desc))&&(!r.cat||o.cat===r.cat))).filter(Boolean);
+      const up=[];for(const u of data.update||[]){const w=u.where||{};for(const o of txList()){if((!w.date||o.date===w.date)&&(w.amount==null||Math.abs(o.amount-w.amount)<0.005)&&(!w.desc||norm(o.desc)===norm(w.desc))&&(!w.cat||o.cat===w.cat)&&!up.some(x=>x.id===o.id))up.push(Object.assign({},o,u.set||{}))}}
+      if(up.length){await writeTxs(up);added+=up.length}
       if(rm.length){await writeTxs(rm.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})));added+=rm.length}
       if(Array.isArray(data.renames)&&data.renames.length)await saveSettings(st2=>{const cur=st2.renames||[];for(const r of data.renames){const i=cur.findIndex(x=>x.match===r.match);if(i>=0)cur[i]=r;else cur.push(r)}st2.renames=cur});
       done.add(f.id);lsSet("kb.inboxDone",[...done].slice(-200));
