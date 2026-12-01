@@ -1124,6 +1124,8 @@ async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())ret
       const have=new Set(allTx().map(t=>t.id));const list=(data.transactions||data||[]).filter(t=>t&&t.id&&t.date&&+t.amount>0&&!have.has(t.id)&&!txList().some(o=>o.type===(t.type||"expense")&&Math.abs(o.amount-t.amount)<0.005&&o.date===t.date&&o.cat===t.cat))
         .map(t=>Object.assign({type:"expense",status:"posted",notes:"",tags:[],source:"Claude",pm:""},t,{amount:r2(+t.amount),createdAt:Date.now()}));
       if(list.length){await writeTxs(list);added+=list.length}
+      const rmi=(data.removeIds||[]).map(id=>txList().find(o=>o.id===id)).filter(Boolean);
+      if(rmi.length){await writeTxs(rmi.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})));added+=rmi.length}
       const rm=(data.remove||[]).map(r=>txList().find(o=>o.date===r.date&&Math.abs(o.amount-r.amount)<0.005&&(!r.desc||norm(o.desc)===norm(r.desc))&&(!r.cat||o.cat===r.cat))).filter(Boolean);
       const up=[];for(const u of data.update||[]){const w=u.where||{};for(const o of txList()){if((!w.date||o.date===w.date)&&(w.amount==null||Math.abs(o.amount-w.amount)<0.005)&&(!w.desc||norm(o.desc)===norm(w.desc))&&(!w.cat||o.cat===w.cat)&&!up.some(x=>x.id===o.id))up.push(Object.assign({},o,u.set||{}))}}
       if(up.length){await writeTxs(up);added+=up.length}
@@ -1255,11 +1257,18 @@ async function mailPdf(msg){const parts=[];(function walk(x){if(!x)return;if(/\.
   const bin=atob(String(a.data||"").replace(/-/g,"+").replace(/_/g,"/"));const by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return by}
 /* line-by-line check: statement lines missing from the app are added with their own category; payments are skipped */
 function stmtReconcile(bank,last4,ps,fallbackDate){const date=ps.date||fallbackDate;const prev=addMonths(monthOf(date),-1)+"-"+date.slice(8);
-  const used=new Set(),add=[],fix=[],dues=[];const app=cardTx(bank,addDays(prev,-4),addDays(date,2)).concat(txList().filter(t=>t.status==="review"&&/card/i.test(t.pm||"")&&norm(t.pm||"").includes(bank)));
+  const used=new Set(),add=[],fix=[],dues=[];const ds=ps.items.map(i=>i.date).sort();const lo=addDays(ds[0]||prev,-5),hi=addDays(ds[ds.length-1]||date,5);
+  const app=txList().filter(t=>t.date>=lo&&t.date<=hi&&(t.type==="expense"||t.type==="refund"));
+  const hasEmi=Object.values(st().recurring||{}).some(r=>r&&!r.removed&&/emi/i.test(r.name||""));
   const pmc={};app.forEach(t=>pmc[t.pm]=(pmc[t.pm]||0)+1);const pm=Object.keys(pmc).sort((a,b)=>pmc[b]-pmc[a])[0]||(bank.toUpperCase()+" credit card");
   const near=(a,b,d)=>Math.abs(new Date(a)-new Date(b))<=d*864e5;
-  for(const it of ps.items){if(it.credit){if(/payment|thank|cred\b|autopay|neft|imps|upi/i.test(it.desc))continue;
+  for(const it of ps.items){
+    /* EMI conversion lines are bookkeeping, not spends; monthly EMI/interest lines are covered by the recurring EMI */
+    if(/transfer to merchant emi|emi conversion|converted to emi|emi booked|loan booked|loan on card/i.test(it.desc))continue;
+    if(hasEmi&&/\bemi\b|principal/i.test(it.desc)&&!/proc(essing)? fee/i.test(it.desc)){const rec=schedFor(monthOf(it.date)).concat(schedFor(monthOf(date))).find(x=>(x.status==="due"||x.status==="late")&&/emi/i.test(x.r.name||"")&&!dues.includes(x));if(rec&&Math.abs(+rec.r.amount-it.amount)<1)dues.push(rec);continue}
+    if(it.credit){if(/payment|thank|cred\b|autopay|neft|imps|upi/i.test(it.desc))continue;
       const m=app.find(t=>!used.has(t.id)&&t.type==="refund"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
+      if(/surcharge|cashback|reversal/i.test(it.desc)&&app.some(t=>t.type==="refund"&&Math.abs(t.amount-it.amount)<1&&near(t.date,it.date,6)))continue;
       add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100)+"-r",date:it.date,type:"refund",amount:it.amount,desc:it.desc||"Card refund",cat:guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+" से",tags:["statement"],createdAt:Date.now()});continue}
     let m=app.find(t=>!used.has(t.id)&&t.type==="expense"&&t.status!=="review"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
     /* foreign-currency estimates waiting in review get the exact rupee amount */
@@ -1303,7 +1312,9 @@ async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true
       /* same payment often comes from both the bank and the UPI app: keep one */
       if(add.some(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&Math.abs(o._ts-t._ts)<15*60000))continue;
       /* already typed by hand or pasted from SMS: put it in review instead of counting twice */
-      if(txList().some(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&Math.abs(new Date(o.date)-new Date(t.date))<=864e5&&o.source!=="Gmail"))t.status="review";
+      const same=txList().filter(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&o.mailId!==t.mailId);
+      if(same.some(o=>o.date===t.date))continue;
+      if(same.some(o=>Math.abs(new Date(o.date)-new Date(t.date))<=864e5))t.status="review";
       delete t._ts;add.push(t)}
     if(add.length)await writeTxs(add);
     try{await stmtScan()}catch(e){if(e.message==="need_tap")throw e}
