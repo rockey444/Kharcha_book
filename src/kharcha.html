@@ -494,7 +494,7 @@ async function boot(){
   const tryUse=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   [DB,USER]=await Promise.all([tryUse("db"),tryUse("user")]);
   tryUse("sample").then(x=>{SAMPLE=x;render()});tryUse("dictation").then(x=>{DICT=x});tryUse("downloads").then(x=>{DL=x});
-  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon()},1500)}
+  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});if(!lsGet("kb.gmFix1",false)){lsSet("kb.gmFix1",true);const bad=txList().filter(t=>t.source==="Gmail"&&/primary card|credit limit|available|total limit/i.test(t.desc||""));if(bad.length){const seen=new Set(bad.map(t=>t.mailId));lsSet("kb.gmSeen",gmSeen().filter(x=>!seen.has(x)));lsSet("kb.gmLast",0);writeTxs(bad.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})))}}if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon()},1500)}
   let id=null;try{id=USER?await USER.id():null}catch(e){}
   try{S.owner=USER?!!(await USER.isOwner()):false}catch(e){}
   if(!DB||!id){S.mode="local";if(local){S.months=local.months||{};S.settings=local.settings||null}S.monthsLoaded=S.settingsLoaded=true;bump();setSync();render();return}
@@ -1115,9 +1115,12 @@ function mailText(p){if(!p)return "";const parts=[];(function walk(x){if(!x)retu
   const t=parts.find(x=>x[0]==="t");if(t)return t[1];const h=parts.find(x=>x[0]==="h");if(!h)return "";
   return h[1].replace(/<(style|script)[\s\S]*?<\/\1>/gi," ").replace(/<br\s*\/?>|<\/(p|div|tr|td|li)>/gi,". ").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&#8377;|&#x20b9;/gi,"₹").replace(/&[a-z#0-9]+;/gi," ")}
 /* pick the one sentence that actually describes the money movement */
+const LIMIT_RE=/credit limit|available limit|avail(?:able)?\.? (?:credit|limit|bal)|avl\.? (?:bal|lmt|limit)|available balance|total (?:credit )?limit|outstanding|total due|minimum (?:amount )?due|cash limit/i;
+const FX={usd:88,"us$":88,"$":88,eur:102,"€":102,gbp:117,"£":117,aed:24,sgd:68};
 function mailCore(subject,body){const txt=(String(body||"").replace(/\s+/g," ")).slice(0,6000);
-  const sents=txt.split(/(?<=[.!])\s+(?=[A-Z])|\s{2,}|\.\s+\./);
-  const money=/(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:rs|inr)\b/i,verb=/debited|spent|paid|credited|withdrawn|sent|transferred|refund|reversed|purchase|transaction/i;
+  /* drop limit / balance lines: they show money you have, not money you spent */
+  const sents=txt.split(/(?<=[.!])\s+(?=[A-Z])|\s{2,}|\.\s+\./).filter(x=>!LIMIT_RE.test(x));
+  const money=/(?:rs\.?|inr|₹|usd|us\$|\$|eur|€|gbp|£|aed|sgd)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:rs|inr|usd|eur|gbp|aed|sgd)\b/i,verb=/debited|spent|paid|credited|withdrawn|sent|transferred|refund|reversed|purchase|transaction/i;
   let bi=sents.findIndex(s=>money.test(s)&&verb.test(s)&&s.length<500),best=bi>=0?sents[bi]+(sents[bi+1]&&/^(info|at|to|merchant|towards)\b/i.test(sents[bi+1])?" "+sents[bi+1]:""):"";
   if(!best){const i=txt.search(verb);if(i>=0&&money.test(txt.slice(Math.max(0,i-200),i+300)))best=txt.slice(Math.max(0,i-200),i+300)}
   return best?best.trim():(money.test(subject)?subject:"")}
@@ -1125,12 +1128,17 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   const subj=H.subject||"",core=mailCore(subj,mailText(msg.payload)||msg.snippet||"");if(!core)return null;
   const all=(subj+" "+core).toLowerCase();
   if(/\botp\b|one time password|will be debited|is due|due on|requested money|collect request|failed|declined|unsuccessful|e-?mandate.*(registered|created)|auto ?pay.*(set|registered)/.test(all))return null;
-  const p=parseText("Txn: "+core);if(!p.amount||p.amount<=0)return null;
+  const fx=core.match(/(usd|us\$|\$|eur|€|gbp|£|aed|sgd)\s*([\d,]+(?:\.\d{1,2})?)/i)||core.match(/([\d,]+(?:\.\d{1,2})?)\s*(usd|eur|gbp|aed|sgd)\b/i);
+  let fxNote="";const clean=LIMIT_RE.test(core)?core.split(/(?<=\.)\s+/).filter(x=>!LIMIT_RE.test(x)).join(" "):core;
+  const p=parseText("Txn: "+clean);
+  if(fx&&!/(?:rs\.?|inr|₹)\s*[\d,]/i.test(clean)){const cur=(isNaN(parseFloat(fx[1]))?fx[1]:fx[2]).toLowerCase(),v=parseFloat((isNaN(parseFloat(fx[1]))?fx[2]:fx[1]).replace(/,/g,""));
+    p.amount=r2(v*(FX[cur]||88));fxNote="विदेशी करंसी: "+cur.toUpperCase()+" "+v+". रुपये में रकम अंदाज़न है, card bill आने पर ठीक कर लें."}
+  if(!p.amount||p.amount<=0)return null;
   if(!/debited|credited|spent|paid|withdrawn|sent|transferred|refund|revers|purchase|transaction of|used for|used at/i.test(all))return null;
   const d=new Date(+msg.internalDate||Date.now());p.date=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
   if(!p.desc){const from=(H.from||"").replace(/<.*>/,"").replace(/"/g,"").trim();p.desc=from||"Bank alert"}
   if(p.cat==="other"&&p.type==="expense"){const g=guessCat(core,"expense");if(g!=="other")p.cat=g}
-  return Object.assign(p,{id:uid(),source:"Gmail",status:"posted",notes:"",tags:[],createdAt:Date.now(),mailId:msg.id,_ts:+msg.internalDate||Date.now()})}
+  return Object.assign(p,{id:uid(),source:"Gmail",status:fxNote?"review":"posted",notes:fxNote,tags:[],createdAt:Date.now(),mailId:msg.id,_ts:+msg.internalDate||Date.now()})}
 async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true;
   try{await getToken(interactive);
     const last=lsGet("kb.gmLast",0),after=Math.floor((last?last-2*864e5:Date.now()-7*864e5)/1000);
