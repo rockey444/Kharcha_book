@@ -306,13 +306,13 @@ const DEFAULT_CATS=[
 ].map(([id,name,kind,color])=>({id,name,kind,color}));
 const DEFAULT_PMS=["UPI · ICICI credit card","ICICI credit card","UPI · SBI savings account","UPI · SBI credit card","SBI credit card","ICICI RuPay credit card","Amazon Pay","Amazon Pay Balance","UPI AutoPay · PhonePe · SBI","Cash"];
 const KEYWORDS={
- fuel:["petrol","diesel","fuel","hpcl","bpcl","iocl","indian oil","uber","ola","rapido","metro","auto","cab","parking","fastag","toll","पेट्रोल"],
- dining:["zomato","swiggy","dinner","lunch","breakfast","restaurant","cafe","coffee","pizza","burger","dominos","kfc","mcdonald","starbucks","chai","nashta","खाना"],
- food:["grocery","groceries","blinkit","zepto","bigbasket","instamart","dmart","milk","doodh","sabzi","vegetable","fruit","kirana","atta","दूध","सब्जी","राशन","ration"],
- shopping:["amazon","flipkart","myntra","ajio","meesho","nykaa","clothes","shirt","shoes","kapde","कपड़े"],
+ fuel:["petrol","diesel","fuel","hpcl","bpcl","iocl","indian oil","uber","ola","rapido","metro","auto","cab","parking","fastag","toll","पेट्रोल","डीजल","ऑटो","मेट्रो","किराया भाड़ा"],
+ dining:["zomato","swiggy","dinner","lunch","breakfast","restaurant","cafe","coffee","pizza","burger","dominos","kfc","mcdonald","starbucks","chai","nashta","खाना","होटल","चाय","नाश्ता","समोसा"],
+ food:["amrood","amrud","kela","aam ","seb","santra","phal","fal ","anda","ande","paneer","aloo","pyaaz","tamatar","अमरूद","केला","केले","आम","सेब","संतरा","फल","सब्ज़ी","आलू","प्याज","टमाटर","अंडे","पनीर","किराना","grocery","groceries","blinkit","zepto","bigbasket","instamart","dmart","milk","doodh","sabzi","vegetable","fruit","kirana","atta","दूध","सब्जी","राशन","ration"],
+ shopping:["phone","mobile","laptop","tv ","watch","headphone","earbuds","फ़ोन","फोन","मोबाइल","जूते","कपड़े","amazon","flipkart","myntra","ajio","meesho","nykaa","clothes","shirt","shoes","kapde","कपड़े"],
  subs:["netflix","prime","hotstar","jiohotstar","spotify","wynk","youtube","ott","subscription","recharge","jio","airtel","vi ","google one","icloud","chatgpt","claude"],
- home:["electricity","bijli","rent","wifi","broadband","water","gas","cylinder","maintenance","बिजली","किराया"],
- health:["medicine","pharmacy","doctor","hospital","apollo","1mg","pharmeasy","gym","lab","dawai","दवाई"],
+ home:["electricity","bijli","rent","wifi","broadband","water","gas","cylinder","maintenance","बिजली","किराया","गैस","पानी","रिचार्ज बिल"],
+ health:["medicine","pharmacy","doctor","hospital","apollo","1mg","pharmeasy","gym","lab","dawai","दवाई","दवा","डॉक्टर","दवाइयां"],
  travel:["makemytrip","mmt","irctc","flight","train","hotel","bus","redbus","goibibo","indigo","oyo"],
  invest:["sip","mutual fund","zerodha","groww","stocks","ppf","nps","investment","fd "],
  insurance:["insurance","lic","policy","premium"],
@@ -401,6 +401,7 @@ function guessCat(desc,type){
 function dupOf(t){return txList().find(o=>o.id!==t.id&&o.date===t.date&&o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&norm(o.desc)===norm(t.desc))}
 
 /* ---------------- parsing: SMS & quick text ---------------- */
+const STOP=new Set("yesterday kal parso today aaj spent spend paid pay for on ka ki ke ko se me mein main maine mene maine humne hamne diye diya di de diye dekar kharide kharida kharidi kharid liye liya li lie bhara bharwaya bharvaya bharwana bharwaye wala wale waali rupaye rupaiye rupay rupya rupees rupee rs inr via using by upi cash sbi icici hdfc axis kotak card of the a i my got mila mile mili hai tha the gaye gaya kiya kiye kar karke for को के का की से में ने मैंने मेने मैने हमने दिए दिये दिया दी खरीदे खरीदा खरीदी लिए लिया ली भरवाया भरा भरवाए रुपये रुपए रुपया रूपए रूपये रुपयों कल आज परसों नकद वाला वाले वाली है था थे गए गया किया किए करके मिले मिला मिली".split(" "));
 function parseText(raw){
   let s=String(raw||"").trim();const out={};
   const devDigits="०१२३४५६७८९";s=s.replace(/[०-९]/g,d=>devDigits.indexOf(d));
@@ -409,7 +410,7 @@ function parseText(raw){
   if(m)out.amount=r2(parseFloat(m[1].replace(/,/g,"")));
   const isSms=/debited|credited|a\/c|acct|account|txn|upi ref|vpa|avl bal|available bal/i.test(s);
   if(/refund|reversal|reversed|cashback/i.test(low))out.type="refund";
-  else if(/credited|received|salary|deposited/i.test(low)&&!/debited/i.test(low))out.type="income";
+  else if((/credited|received|salary|deposited|\b(mila|mile|mili)\b/i.test(low)||/मिले|मिला|मिली|तनख्वाह|सैलरी/.test(low))&&!/debited/i.test(low))out.type="income";
   else if(/credit card bill|card payment|cred club|cred ·|bill payment/i.test(low))out.type="transfer";
   else out.type="expense";
   // date
@@ -436,7 +437,8 @@ function parseText(raw){
   } else {
     desc=s.replace(/(?:rs\.?|inr|₹|rupees?|rupaye|रुपये|रुपए)\s*[\d,]+(?:\.\d{1,2})?/ig,"").replace(/[\d,]+(?:\.\d{1,2})?\s*(?:rs|rupees?|rupaye|रुपये|रुपए|₹)/ig,"");
     if(m&&m[0]&&!/rs|inr|₹|rupe|रुप/i.test(m[0]))desc=desc.replace(m[1],"");
-    desc=desc.replace(/\b(yesterday|kal|parso|today|aaj|spent|paid|for|on|ka|ki|ke|via|using|by|upi|cash|sbi|icici|hdfc|axis|kotak|credit card|card)\b/ig," ").replace(/कल|आज|परसों|का|की|के|में|नकद/g," ").replace(/\s+/g," ").trim();
+    desc=desc.replace(/credit card/ig," ").replace(/[?.,!।]/g," ");
+    desc=desc.split(/\s+/).filter(w=>w&&!STOP.has(w.toLowerCase())).join(" ").trim();
   }
   out.desc=desc?desc.charAt(0).toUpperCase()+desc.slice(1):"";
   out.cat=guessCat(out.desc||s,out.type);
@@ -683,7 +685,7 @@ function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
-  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+'</section>';
+  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so keep a backup in Google Drive. Last backup: "+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   if(S.seed)h+='<section class="panel"><div class="ph"><h2>Old My Expenses data</h2></div><div class="muted small" style="margin-bottom:10px">'+(S.seed.rows||[]).length+' entries from your Excel export. Bringing them in again skips the ones already here.</div><button class="btn" data-act="importSeed">Bring in old data</button></section>';
@@ -751,65 +753,142 @@ function addFlow(type){txSheet({type:type||"expense"},true)}
 let dictStop=null;
 function speechFallback(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;let rec=null,cb={p:null,f:null,s:null};
   return {onPartial:f=>cb.p=f,onFinal:f=>cb.f=f,onState:f=>cb.s=f,
-   start(){return new Promise((res,rej)=>{try{rec=new SR();rec.lang="hi-IN";rec.interimResults=true;rec.continuous=false;
+   start(){return new Promise((res,rej)=>{try{if(rec){try{rec.abort()}catch(e){}}rec=new SR();rec.lang="hi-IN";rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
      rec.onresult=e=>{let fin="",part="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)fin+=r[0].transcript;else part+=r[0].transcript}if(fin&&cb.f)cb.f({text:fin});else if(part&&cb.p)cb.p({text:part})};
      rec.onstart=()=>{cb.s&&cb.s({state:"listening"});res()};rec.onend=()=>{cb.s&&cb.s({state:"idle",reason:"stopped"})};
-     rec.onerror=e=>{cb.s&&cb.s({state:"idle",reason:e.error});if(e.error==="not-allowed")rej({code:"not_granted"})};rec.start()}catch(err){rej(err)}})},
+     rec.onerror=e=>{cb.s&&cb.s({state:"idle",reason:e.error});if(e.error==="not-allowed"||e.error==="service-not-allowed")rej({code:"not_granted"})};rec.start()}catch(err){rej(err)}})},
    stop(){try{rec&&rec.stop()}catch(e){}return Promise.resolve()}}}
-function quickSheet(sms){if(!DICT&&window.__PWA)DICT=speechFallback();
+function getDict(){if(!DICT&&window.__PWA)DICT=speechFallback();return DICT}
+/* Wire a mic button + textarea. onDone(text) fires when a phrase is finished. Starts listening at once when auto is true (must run inside a tap). */
+function wireMic(btn,ta,onDone,auto,onInput){const D=getDict();if(!D||!btn){if(btn)btn.remove();return}
+  let on=false,baseTxt="";
+  const label=t=>{const sp=btn.querySelector("span.l");if(sp)sp.textContent=t};
+  D.onPartial&&D.onPartial(({text})=>{ta.value=(baseTxt+" "+text).trim();onInput&&onInput()});
+  D.onFinal&&D.onFinal(({text})=>{baseTxt=(baseTxt+" "+text).trim();ta.value=baseTxt;onInput&&onInput();if(onDone){try{D.stop()}catch(e){}onDone(baseTxt)}});
+  D.onState&&D.onState(({state})=>{on=state==="listening";btn.classList.toggle("live",on);label(on?"Listening… tap to stop":"Speak");const hint=$("#micstate");if(hint)hint.textContent=on?"सुन रहा हूँ… बोलिए":""});
+  dictStop=()=>{try{D.stop()}catch(e){}dictStop=null};
+  const go=()=>{baseTxt=ta.value.trim();D.start().catch(e=>{if(e&&e.code==="not_granted"){btn.remove();toast("Microphone is off. Allow it in Chrome settings, or type instead.")}else if(e&&e.code!=="dismissed")toast("Couldn't start the mic. Tap Speak to try again.")})};
+  btn.onclick=()=>{if(on){D.stop().catch(()=>{});return}go()};
+  if(auto)go();
+}
+function saveQuick(p,raw){
+  const t=Object.assign({id:uid(),tags:[],notes:"",status:"posted",createdAt:Date.now()},p);
+  if(!t.desc)t.desc=t.type==="income"?"Income":cat(t.cat).name;
+  writeTxs([t]);closeSheet();
+  toast((t.type==="income"?"Income ":"Saved ")+inr(t.amount)+" · "+t.desc+" · "+cat(t.cat).name,"Undo",()=>writeTxs([Object.assign({},t,{deleted:true,delAt:Date.now()})]));
+}
+function quickSheet(sms){
+  const voice=!sms&&!!getDict();
   const html='<div class="shead"><h3>'+(sms?"Paste bank SMS":"Quick add")+'</h3>'+closeBtn+'</div>'+
-  '<div class="muted small" style="margin-bottom:10px">'+(sms?"Copy a bank, card or UPI message and paste it here. The amount, shop, date and card are filled in for you.":"Type or speak like you talk: <b>250 petrol</b>, <b>kal 1200 dinner zomato</b>, <b>salary 91198</b>. On Android you can also tap the mic on your keyboard.")+'</div>'+
-  '<div class="field"><textarea class="inp" id="qtext" placeholder="'+(sms?"Rs.450.00 debited from A/c XX1234 on 01-12-26 to VPA zomato@icici UPI Ref 6123…":"e.g. 250 petrol")+'"'+(sms?"":' style="min-height:64px"')+'></textarea></div>'+
-  '<div class="row" style="flex-wrap:nowrap">'+(!sms&&DICT?'<button class="btn mic" id="micbtn" type="button">'+ICON.mic+'Speak</button>':"")+(sms?'<button class="btn" id="pastebtn" type="button">Paste</button>':"")+'<button class="btn primary block" id="qgo" style="flex:1">Continue</button></div><div id="qprev" style="margin-top:12px"></div>';
+  '<div class="muted small" style="margin-bottom:10px">'+(sms?"Copy a bank, card or UPI message and paste it here. The amount, shop, date and card are filled in for you.":"बोलिए या लिखिए, जैसे <b>500 रुपये रमेश को दिए</b>, <b>50 के अमरूद खरीदे</b>, <b>kal 1200 dinner zomato</b>. Amount सुनते ही अपने आप सेव हो जाएगा.")+'</div>'+
+  (voice?'<div id="micstate" class="small" style="color:var(--bad);font-weight:600;min-height:18px;margin-bottom:6px"></div>':"")+
+  '<div class="field"><textarea class="inp" id="qtext" enterkeyhint="done" placeholder="'+(sms?"Rs.450.00 debited from A/c XX1234 on 01-12-26 to VPA zomato@icici UPI Ref 6123…":"e.g. 50 के अमरूद खरीदे")+'"'+(sms?"":' style="min-height:64px"')+'></textarea></div>'+
+  '<div class="row" style="flex-wrap:nowrap">'+(voice?'<button class="btn mic" id="micbtn" type="button">'+ICON.mic+'<span class="l">Speak</span></button>':"")+(sms?'<button class="btn" id="pastebtn" type="button">Paste</button>':"")+'<button class="btn primary block" id="qgo" style="flex:1">'+(sms?"Continue":"Save")+'</button></div><div id="qprev" style="margin-top:12px"></div>'+(sms?"":'<button class="link small" id="qedit" style="margin-top:6px">Check details before saving</button>');
   openSheet(html,()=>{
-    const ta=$("#qtext");setTimeout(()=>ta.focus(),60);
-    const preview=()=>{const p=parseText(ta.value);$("#qprev").innerHTML=ta.value.trim()&&p.amount?'<div class="sched"><div class="grow"><b>'+esc(p.desc||cat(p.cat).name)+'</b><span class="muted small">'+esc(cat(p.cat).name)+' · '+dShort(p.date)+(p.pm?" · "+esc(p.pm):"")+' · '+p.type+'</span></div><b class="num">'+inr(p.amount)+'</b></div>':ta.value.trim()?'<div class="muted small">No amount found yet. Include a number like 250.</div>':""};
+    const ta=$("#qtext");if(!voice)setTimeout(()=>ta.focus(),60);
+    const preview=()=>{const p=parseText(ta.value);$("#qprev").innerHTML=ta.value.trim()&&p.amount?'<div class="sched"><div class="grow"><b>'+esc(p.desc||cat(p.cat).name)+'</b><span class="muted small">'+esc(cat(p.cat).name)+' · '+dShort(p.date)+(p.pm?" · "+esc(p.pm):"")+' · '+p.type+'</span></div><b class="num">'+inr(p.amount)+'</b></div>':ta.value.trim()?'<div class="muted small">Amount नहीं मिला. 50, 500 जैसी रकम बोलिए या लिखिए.</div>':""};
     ta.addEventListener("input",preview);
     const pb=$("#pastebtn");if(pb)pb.onclick=async()=>{try{const t=await navigator.clipboard.readText();ta.value=t;preview()}catch(e){toast("Long-press the box and choose Paste")}};
-    $("#qgo").onclick=()=>{const p=parseText(ta.value);if(!p.amount){toast("Add an amount, for example 250");return}const raw=ta.value;closeSheet();txSheet(Object.assign(p,{notes:sms?"":""}),true,sms?'<div class="muted small" style="margin:-4px 0 10px">Check the details, then save.</div>':"")};
-    const mb=$("#micbtn");
-    if(mb){let on=false,baseTxt="";
-      DICT.onPartial&&DICT.onPartial(({text})=>{ta.value=(baseTxt+" "+text).trim();preview()});
-      DICT.onFinal&&DICT.onFinal(({text})=>{baseTxt=(baseTxt+" "+text).trim();ta.value=baseTxt;preview()});
-      DICT.onState&&DICT.onState(({state})=>{on=state==="listening";mb.classList.toggle("live",on);mb.lastChild.textContent=on?"Stop":"Speak"});
-      dictStop=()=>{try{DICT.stop()}catch(e){}dictStop=null};
-      mb.onclick=()=>{if(on){DICT.stop().catch(()=>{});return}baseTxt=ta.value.trim();DICT.start().catch(e=>{if(e&&e.code==="not_granted"){mb.remove();toast("Microphone is off. You can type instead.")}else toast("Couldn't start the mic. Try again.")})}}
+    const commit=()=>{const p=parseText(ta.value);if(!p.amount){preview();toast("Amount नहीं मिला, फिर से बोलिए");return false}
+      if(sms){closeSheet();txSheet(p,true,'<div class="muted small" style="margin:-4px 0 10px">Check the details, then save.</div>')}else saveQuick(p,ta.value);return true};
+    $("#qgo").onclick=commit;
+    const qe=$("#qedit");if(qe)qe.onclick=()=>{const p=parseText(ta.value);if(!p.amount){toast("Add an amount, for example 250");return}closeSheet();txSheet(p,true)};
+    if(!sms)ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();commit()}});
+    if(voice)wireMic($("#micbtn"),ta,txt=>{preview();const p=parseText(txt);if(p.amount)setTimeout(()=>{if($("#qtext")===ta)commit()},650)},true,preview);
   });
 }
 
-/* should I spend */
-function spendCheck(amount,catId){
-  const m=monthOf(todayStr());const s=sums(monthTx(m));const lim=+st().budget.monthly||0;const up=upcomingAmt(m);
-  const dim=daysIn(m),day=+todayStr().slice(8),left=dim-day+1;const reasons=[];let level="yes";
-  const cap=lim||(s.inc>0?s.inc:0);
-  if(!cap){reasons.push("No monthly limit or income this month, so there is nothing to compare against. Set a limit in Budget.");level="maybe"}
-  else{const after=r2(cap-s.net-up-amount);
-    reasons.push((lim?"Your limit is ":"Your income this month is ")+inr(cap)+", you have spent "+inr(s.net)+" and "+inr(up)+" is still due.");
-    if(after<0){level="no";reasons.push("This would take you "+inr(-after)+" over"+(lim?" your limit.":" your income."))}
-    else{const perDay=after/left;reasons.push("After this you keep "+inr(after)+", about "+inr(Math.floor(perDay))+" a day for the "+left+" days left.");
-      if(after<cap*0.1||perDay<200)level="maybe"}}
-  if(catId){const L=catLimit(m,catId).total;if(L){const sp=(byCat(monthTx(m)).find(x=>x.id===catId)||{v:0}).v;const rem=r2(L-sp-upcomingAmt(m,catId)-amount);
-    if(rem<0){reasons.push(cat(catId).name+" would go "+inr(-rem)+" over its "+inr(L)+" limit.");if(level==="yes")level="maybe"}else reasons.push(cat(catId).name+" keeps "+inr(rem)+" of its "+inr(L)+" limit.")}}
-  const head=level==="yes"?"Yes, go ahead":level==="maybe"?"Think it over":"Better to wait";
-  return {level,head,reasons,ctx:{month:mLabel(m),spent:s.net,income:s.inc,limit:lim,due:up,daysLeft:left,amount,category:catId?cat(catId).name:"",byCat:byCat(monthTx(m)).slice(0,8).map(x=>cat(x.id).name+": "+inr(x.v)),lastMonth:sums(monthTx(addMonths(m,-1))).net}};
+/* ---------- should I spend: analysis ---------- */
+function monthNet(m,catId){return byCat(monthTx(m)).filter(x=>!catId||x.id===catId).reduce((a,x)=>a+x.v,0)}
+function spendAnalysis(q){
+  const p=parseText(q);const amount=p.amount||0;const t=todayStr(),m=monthOf(t);const day=+t.slice(8),dim=daysIn(m),left=dim-day+1;
+  let catId=p.cat&&p.cat!=="other"?p.cat:guessCat(q,"expense");if(catId==="other")catId="";
+  const s=sums(monthTx(m));const lim=+st().budget.monthly||0;const due=upcomingAmt(m);
+  const prevMs=[1,2,3].map(i=>addMonths(m,-i));
+  const prevTot=prevMs.map(x=>sums(monthTx(x)).net);const prevAvg=prevTot.reduce((a,b)=>a+b,0)/3;
+  const prevInc=prevMs.map(x=>sums(monthTx(x)).inc);
+  // spend by same day-of-month in previous months (pace comparison)
+  const paceTo=x=>monthTx(x).filter(tt=>+tt.date.slice(8)<=day&&posted(tt)).reduce((a,tt)=>a+(tt.type==="expense"?tt.amount:tt.type==="refund"?-tt.amount:0),0);
+  const pacePrev=prevMs.map(paceTo).reduce((a,b)=>a+b,0)/3;
+  const cap=lim||(s.inc>0?s.inc:(prevInc.reduce((a,b)=>a+b,0)/3||0));const capName=lim?"monthly limit":s.inc>0?"इस महीने की income":"औसत income";
+  const after=r2(cap-s.net-due-amount);const perDay=after/left;
+  let cd=null;
+  if(catId){const L=catLimit(m,catId).total;const now=monthNet(m,catId);const avg=prevMs.map(x=>monthNet(x,catId)).reduce((a,b)=>a+b,0)/3;
+    const k=merchantKey(p.desc||"");
+    const similar=txList().filter(tt=>tt.type==="expense"&&tt.date>=addDays(t,-90)&&tt.cat===catId).slice(0,40);
+    const same=k?similar.filter(tt=>norm(tt.desc).includes(k.split(" ")[0])):[];
+    const pool=same.length>=2?same:similar;
+    const last=pool[0];const gaps=[];for(let i=0;i+1<pool.length&&i<8;i++){gaps.push((new Date(pool[i].date)-new Date(pool[i+1].date))/864e5)}
+    const avgGap=gaps.length?gaps.reduce((a,b)=>a+b,0)/gaps.length:null;const avgAmt=pool.length?pool.reduce((a,b)=>a+b.amount,0)/pool.length:null;
+    cd={id:catId,name:cat(catId).name,limit:L,spentThisMonth:r2(now),avgLast3Months:r2(avg),catDue:upcomingAmt(m,catId),
+      recent:pool.slice(0,6).map(x=>({date:x.date,desc:x.desc,amount:x.amount})),daysSinceLast:last?Math.round((new Date(t)-new Date(last.date))/864e5):null,avgGapDays:avgGap?Math.round(avgGap):null,avgAmount:avgAmt?Math.round(avgAmt):null,label:same.length>=2?(p.desc||""):cat(catId).name}}
+  // verdict scoring
+  let score=0;const why=[];
+  if(!amount){return {err:"सवाल में रकम नहीं मिली. जैसे: क्या मुझे 500 का पेट्रोल भरवाना चाहिए?"}}
+  if(cap){why.push(capName+" "+inr(cap)+" है. अब तक "+inr(s.net)+" खर्च हुए और "+inr(due)+" के पेमेंट अभी बाकी हैं.");
+    if(after<0){score-=3;why.push("यह खर्च करने पर आप "+inr(-after)+" ऊपर चले जाएँगे.")}
+    else{if(amount>cap*0.2){score-=1;why.push("यह अकेला खर्च महीने के बजट का "+Math.round(amount/cap*100)+"% है, जो बड़ा है.")}why.push("इसके बाद "+inr(after)+" बचेंगे, यानी बाकी "+left+" दिनों के लिए लगभग "+inr(Math.floor(perDay))+" रोज़.");if(perDay<300)score-=1;if(after<cap*0.1)score-=1;else score+=1}}
+  else why.push("कोई monthly limit या income नहीं मिली, इसलिए पूरी तुलना नहीं हो सकी. Budget में limit सेट करें.");
+  if(pacePrev>0&&day>=5){const r=s.net/pacePrev;if(r>1.25){score-=1;why.push("आज की तारीख तक आप पिछले 3 महीनों के औसत ("+inr(Math.round(pacePrev))+") से "+Math.round((r-1)*100)+"% ज़्यादा खर्च कर चुके हैं.")}
+    else if(r<0.85){score+=1;why.push("आज की तारीख तक आपका खर्च पिछले 3 महीनों के औसत ("+inr(Math.round(pacePrev))+") से "+Math.round((1-r)*100)+"% कम है. अच्छा चल रहा है.")}
+    else why.push("आपका खर्च पिछले 3 महीनों जैसी ही रफ़्तार पर है.")}
+  if(cd){const c=cd;
+    if(c.limit){const rem=r2(c.limit-c.spentThisMonth-c.catDue-amount);if(rem<0){score-=1;why.push(c.name+" की limit "+inr(c.limit)+" से "+inr(-rem)+" ऊपर हो जाएगा.")}else why.push(c.name+" की limit में "+inr(rem)+" बचेंगे.")}
+    if(c.avgLast3Months>0){const proj=c.spentThisMonth+amount;const r=proj/c.avgLast3Months;why.push(c.name+" पर इस महीने "+inr(c.spentThisMonth)+" हुए हैं, आम तौर पर पूरे महीने में "+inr(Math.round(c.avgLast3Months))+" होते हैं.");if(r>1.3&&day<dim*0.7){score-=1}}
+    if(c.daysSinceLast!=null&&c.avgGapDays){if(c.daysSinceLast>=c.avgGapDays*0.7){score+=1;why.push("आखिरी बार "+c.daysSinceLast+" दिन पहले ("+inr(c.recent[0].amount)+"), और आप आम तौर पर हर ~"+c.avgGapDays+" दिन में यह खर्च करते हैं. तो यह ज़रूरी और समय पर है.")}
+      else{score-=1;why.push("आखिरी बार सिर्फ़ "+c.daysSinceLast+" दिन पहले ("+inr(c.recent[0].amount)+"), जबकि आम तौर पर ~"+c.avgGapDays+" दिन का अंतर रहता है. थोड़ा जल्दी है.")}}
+    if(c.avgAmount&&amount>c.avgAmount*1.8){score-=1;why.push("यह रकम आपकी आम "+inr(c.avgAmount)+" से काफ़ी ज़्यादा है.")}}
+  const essential=["fuel","food","health","home","subs","insurance","invest","vehicle"].includes(catId);if(essential)score+=1;
+  const level=cap&&after<0?"no":score>=1?"yes":score<=-2?"no":"maybe";
+  const head=level==="yes"?"हाँ, कर लीजिए":level==="maybe"?"सोच-समझकर करें":"अभी रुकिए";
+  const ctx={question:q,today:t,amount,category:cd?cd.name:"Unknown",month:{name:mLabel(m),daysLeft:left,spentSoFar:s.net,income:s.inc,monthlyLimit:lim||null,paymentsStillDue:due,leftAfterThis:cap?after:null,perDayAfter:cap?Math.floor(perDay):null},
+    last3Months:prevMs.map((x,i)=>({month:mLabel(x),spent:Math.round(prevTot[i]),income:Math.round(prevInc[i])})),paceVsUsual:pacePrev?{spentByThisDateThisMonth:s.net,avgByThisDateLast3Months:Math.round(pacePrev)}:null,
+    categoryDetail:cd,topCategoriesThisMonth:byCat(monthTx(m)).slice(0,6).map(x=>({name:cat_(x.id),spent:x.v})),dueThisMonth:schedFor(m).filter(x=>x.status==="due"||x.status==="late").map(x=>({name:x.r.name,amount:+x.r.amount,date:x.date})),appVerdict:head};
+  return {level,head,why,ctx,amount};
 }
+function cat_(id){return cat(id).name}
+/* ---------- Claude advice ---------- */
+const AI_SYSTEM="You are a careful, friendly personal-finance adviser inside an Indian expense-tracker app. The user asks in Hindi or Hinglish whether to make a purchase. Use ONLY the JSON data given (amounts in INR); never invent numbers. Reply in simple Hindi (Devanagari) with rupee amounts in Indian format like ₹1,25,000. Format: first line is the verdict in bold-free plain text: 'हाँ', 'सोच-समझकर' or 'नहीं' followed by a short reason. Then 3 to 5 short lines starting with '• ' that reason step by step: budget left after this purchase, how this month's pace compares with the last 3 months, how this category compares with usual, how recently they made a similar purchase, and whether they are being extravagant. End with one practical tip starting with 'सुझाव:'. Under 130 words. No markdown headings, no asterisks.";
+function aiAvailable(){return !!SAMPLE||!!lsGet("kb.apiKey","")}
+let _sdk=null;
+async function claudeClient(){const key=lsGet("kb.apiKey","");if(!key)throw {code:"no_key"};if(!_sdk){_sdk=(await import("./anthropic-sdk.mjs")).default}return new _sdk({apiKey:key,dangerouslyAllowBrowser:true})}
+async function askClaude(ctx,onText){
+  const user="Question: "+ctx.question+"\nData: "+JSON.stringify(ctx);
+  if(SAMPLE){const res=await SAMPLE(AI_SYSTEM+"\n\n"+user,{modelTier:"default",onText:({text})=>onText(text)});return res.text}
+  const client=await claudeClient();
+  const stream=client.beta.messages.stream({model:lsGet("kb.model","claude-opus-5-5"),max_tokens:4000,output_config:{effort:"medium"},betas:["server-side-fallback-2026-07-01"],fallbacks:"default",system:AI_SYSTEM,messages:[{role:"user",content:user}]});
+  let text="";for await(const ev of stream){if(ev.type==="content_block_delta"&&ev.delta.type==="text_delta"){text+=ev.delta.text;onText(text)}}
+  const msg=await stream.finalMessage();if(msg.stop_reason==="refusal")throw {code:"refusal"};
+  return msg.content.filter(b=>b.type==="text").map(b=>b.text).join("")||text;
+}
+function aiErr(e){const st_=e&&(e.status||e.code);if(st_===401||st_==="no_key")return "API key सही नहीं है. More → Claude AI में key दोबारा डालें.";if(st_===429||st_==="rate_limited")return "Claude अभी व्यस्त है, एक मिनट बाद पूछें.";if(st_===400&&/credit/i.test(e.message||""))return "आपके Anthropic अकाउंट में credit नहीं है. console.anthropic.com पर credit जोड़ें.";if(st_==="not_granted")return "Claude की अनुमति बंद है.";if(st_==="refusal")return "Claude ने इसका जवाब नहीं दिया.";if(!navigator.onLine)return "इंटरनेट नहीं है. ऊपर ऐप का अपना जवाब देखें.";return "Claude से जवाब नहीं मिला. फिर से कोशिश करें."}
 function askSheet(){
-  const html='<div class="shead"><h3>Should I spend?</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Checks against this month\'s limit, what you have spent, and payments still due.</div>'+
-  '<div class="amt-wrap"><input class="amt-inp num" id="aamt" inputmode="decimal" placeholder="0" aria-label="Amount"></div>'+
-  '<div class="field"><label for="anote">On what? (optional)</label><input class="inp" id="anote" placeholder="e.g. new shoes"></div>'+
-  '<div class="field"><span class="flabel">Category</span>'+catChips("expense","")+'</div><button class="btn primary block" id="ago">Check</button><div id="ares"></div>';
-  openSheet(html,sh=>{let c="";setTimeout(()=>$("#aamt").focus(),60);
-    sh.addEventListener("click",e=>{const b=e.target.closest("[data-cat]");if(b){c=c===b.dataset.cat?"":b.dataset.cat;sh.querySelectorAll("[data-cat]").forEach(x=>x.classList.toggle("on",x.dataset.cat===c))}});
-    $("#anote").addEventListener("input",e=>{if(!c){const g=guessCat(e.target.value);if(g!=="other"){c=g;sh.querySelectorAll("[data-cat]").forEach(x=>x.classList.toggle("on",x.dataset.cat===c))}}});
-    $("#ago").onclick=()=>{const a=r2(parseFloat(String($("#aamt").value).replace(/[,₹\s]/g,"")));if(!(a>0)){toast("Enter the amount you want to spend");return}
-      const r=spendCheck(a,c);const note=$("#anote").value.trim();
-      $("#ares").innerHTML='<div class="verdict '+r.level+'"><div class="vh">'+r.head+'</div><ul>'+r.reasons.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>'+(SAMPLE?'<button class="btn block" id="aiBtn" style="margin-top:10px">Ask Claude for advice (Hindi)</button><div id="aiOut"></div>':"");
-      const ab=$("#aiBtn");if(ab)ab.onclick=async()=>{ab.disabled=true;ab.textContent="Thinking…";const out=$("#aiOut");out.innerHTML='<div class="ai">…</div>';
-        const prompt="You help an Indian salaried person decide on a purchase. Data (INR): "+JSON.stringify(Object.assign({},r.ctx,{what:note}))+". The app's own verdict: "+r.head+". Reply in simple Hindi (Devanagari) in 3 to 4 short sentences: clear yes/no/wait advice, one reason with numbers in ₹ lakh-style format, and one practical tip. No markdown.";
-        try{const res=await SAMPLE(prompt,{modelTier:"quick",onText:({text})=>{out.firstChild.textContent=text}});out.firstChild.textContent=res.text;ab.remove()}
-        catch(e){out.innerHTML="";ab.disabled=false;ab.textContent="Ask Claude for advice (Hindi)";if(e&&e.code==="not_granted"){ab.remove()}else toast(e&&e.code==="rate_limited"?"Too many questions. Try in a minute.":"Couldn't reach Claude. Try again.")}}};
+  const voice=!!getDict();
+  const html='<div class="shead"><h3>Should I spend?</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:10px">बोलकर या लिखकर पूछिए, जैसे <b>क्या मुझे 500 का पेट्रोल भरवाना चाहिए?</b> मैं आपका बजट, इस महीने का खर्च, पिछले 3 महीने और पिछली ऐसी ही खरीद देखकर बताऊँगा.</div>'+
+  (voice?'<div id="micstate" class="small" style="color:var(--bad);font-weight:600;min-height:18px;margin-bottom:6px"></div>':"")+
+  '<div class="field"><textarea class="inp" id="aq" enterkeyhint="send" style="min-height:64px" placeholder="क्या मुझे 2000 के जूते लेने चाहिए?"></textarea></div>'+
+  '<div class="row" style="flex-wrap:nowrap">'+(voice?'<button class="btn mic" id="amic" type="button">'+ICON.mic+'<span class="l">Speak</span></button>':"")+'<button class="btn primary block" id="ago" style="flex:1">Ask</button></div><div id="ares"></div>';
+  openSheet(html,()=>{const ta=$("#aq");if(!voice)setTimeout(()=>ta.focus(),60);
+    const run=async()=>{const q=ta.value.trim();if(!q){toast("सवाल लिखिए या बोलिए");return}
+      const r=spendAnalysis(q);const out=$("#ares");if(r.err){out.innerHTML='<div class="banner" style="margin-top:10px">'+esc(r.err)+'</div>';return}
+      out.innerHTML='<div class="verdict '+r.level+'" style="margin-top:12px"><div class="vh">'+esc(r.head)+'</div><div class="small muted" style="margin-top:2px">'+inr(r.amount)+(r.ctx.categoryDetail?" · "+esc(r.ctx.categoryDetail.name):"")+'</div><ul>'+r.why.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>'+
+        (aiAvailable()?'<div class="flabel" style="margin-top:14px">Claude की राय</div><div class="ai" id="aiOut">सोच रहा हूँ…</div>':'<div class="muted small" style="margin-top:10px">और गहराई से जवाब के लिए Claude जोड़ें: <button class="link" data-act="aikey">More → Claude AI</button></div>');
+      if(aiAvailable()){const box=$("#aiOut");try{const txt=await askClaude(r.ctx,t=>{if(box.isConnected)box.textContent=t});if(box.isConnected)box.textContent=txt}catch(e){if(box.isConnected)box.textContent=aiErr(e)}}};
+    $("#ago").onclick=run;ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();run()}});
+    if(voice)wireMic($("#amic"),ta,()=>setTimeout(run,300),true);
   });
 }
+function aiKeySheet(){const key=lsGet("kb.apiKey","");const model=lsGet("kb.model","claude-opus-5-5");
+  openSheet('<div class="shead"><h3>Claude AI</h3>'+closeBtn+'</div>'+(SAMPLE?'<div class="banner" style="background:var(--good-soft)">Claude is already on here through your Claude account. No key needed.</div>':
+  '<div class="muted small" style="margin-bottom:12px">"Should I spend?" में Claude की राय के लिए अपनी Anthropic API key डालें. Key सिर्फ़ इसी फ़ोन में रहती है और सीधे Anthropic को भेजी जाती है.<br><br><b>Key कैसे लें:</b> console.anthropic.com पर लॉगिन करें → Billing में थोड़ा credit जोड़ें ($5 काफ़ी है) → API keys → Create key → यहाँ पेस्ट करें. एक सवाल पर लगभग ₹1–3 लगते हैं.</div>'+
+  '<div class="field"><label for="akey">API key</label><input class="inp" id="akey" type="password" autocomplete="off" placeholder="sk-ant-…" value="'+esc(key)+'"></div>'+
+  '<div class="field"><label for="amodel">Model</label><select class="inp" id="amodel">'+[["claude-opus-5-5","Claude Opus 5.5 (सबसे अच्छी reasoning)"],["claude-sonnet-5-5","Claude Sonnet 5.5 (सस्ता, तेज़)"],["claude-haiku-5-5","Claude Haiku 5.5 (सबसे सस्ता)"]].map(([v,l])=>'<option value="'+v+'"'+(v===model?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
+  '<div class="row" style="flex-wrap:nowrap">'+(key?'<button class="btn" id="kdel">Remove</button>':"")+'<button class="btn" id="ktest">Test</button><button class="btn primary block" id="ksave" style="flex:1">Save</button></div><div id="kres" style="margin-top:10px"></div>'),()=>{
+    const save=()=>{const v=$("#akey").value.trim();lsSet("kb.apiKey",v);lsSet("kb.model",$("#amodel").value)};
+    const ks=$("#ksave");if(ks)ks.onclick=()=>{save();closeSheet();toast($("#akey")&&$("#akey").value.trim()?"Claude जुड़ गया":"Saved")};
+    const kd=$("#kdel");if(kd)kd.onclick=()=>{lsSet("kb.apiKey","");closeSheet();toast("Key removed")};
+    const kt=$("#ktest");if(kt)kt.onclick=async()=>{save();const o=$("#kres");o.innerHTML='<div class="muted small">Checking…</div>';
+      try{const c=await claudeClient();const m=await c.messages.create({model:$("#amodel").value,max_tokens:200,messages:[{role:"user",content:"Reply with just: ठीक है"}]});o.innerHTML='<div class="banner" style="background:var(--good-soft)">Claude जुड़ गया ✓</div>'}catch(e){o.innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(aiErr(e))+'</div>'}}})}
 
 /* budget sheets */
 function limitSheet(){openSheet('<div class="shead"><h3>Monthly spending limit</h3>'+closeBtn+'</div><div class="amt-wrap"><input class="amt-inp num" id="lim" inputmode="decimal" value="'+esc(st().budget.monthly||"")+'" placeholder="0"></div><div class="hint">Applies to every month. Leave empty to remove.</div><button class="btn primary block" id="lsave">Save limit</button>',()=>{
@@ -996,6 +1075,7 @@ document.addEventListener("click",e=>{
     case "pmdel":saveSettings(s=>{s.pms.splice(+b.dataset.i,1)});pmsSheet();break;
     case "pmup":{const i=+b.dataset.i;if(i>0)saveSettings(s=>{const x=s.pms.splice(i,1)[0];s.pms.splice(i-1,0,x)});pmsSheet();break}
     case "rules":rulesSheet();break;
+    case "aikey":aiKeySheet();break;
     case "ruledel":saveSettings(s=>{delete s.rules[b.dataset.k]});rulesSheet();break;
     case "trash":trashSheet();break;
     case "export":exportSheet();break;

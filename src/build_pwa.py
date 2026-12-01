@@ -24,7 +24,7 @@ manifest={"name":"Kharcha Book","short_name":"Kharcha Book","description":"Perso
  "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}],
  "shortcuts":[{"name":"Add expense","short_name":"Add","url":"./?action=add","icons":[{"src":"icon-192.png","sizes":"192x192"}]},{"name":"Quick add","url":"./?action=quick","icons":[{"src":"icon-192.png","sizes":"192x192"}]}]}
 json.dump(manifest,open('pwa/manifest.webmanifest','w'),indent=1)
-sw='''const C="kb-%s";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png"];
+sw='''const C="kb-%s";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET")return;const u=new URL(r.url);
