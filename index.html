@@ -1417,6 +1417,9 @@ function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat
 let _exitArmed=false;
 function backGuard(){try{history.pushState({kb:"guard"},"","#"+S.tab)}catch(e){}}
 try{history.replaceState({kb:"root"},"",location.pathname+location.search+"#home");backGuard()}catch(e){}
+/* Chrome on Android skips history entries added without a tap, so (re)add the guard during taps */
+document.addEventListener("click",()=>{try{if(!history.state||history.state.kb!=="guard"){_exitArmed=false;backGuard()}}catch(e){}},true);
+document.addEventListener("touchend",()=>{try{if(!history.state||history.state.kb!=="guard"){_exitArmed=false;backGuard()}}catch(e){}},{capture:true,passive:true});
 window.addEventListener("popstate",()=>{
   if($("#scrim")){closeSheet();backGuard();return}
   if(S.tab!=="home"){S.tab="home";S.selMode=false;S.sel.clear();clearF();render();window.scrollTo(0,0);backGuard();return}
