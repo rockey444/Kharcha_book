@@ -20,7 +20,7 @@ sw_reg='''<script>if("serviceWorker" in navigator){addEventListener("load",()=>n
 html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'+reset+body.replace('<header class="top">','</head><body><header class="top">',1)+sw_reg+'</body></html>'
 # move <title>..style to head: everything before <header is head content already (title, meta, link, style)
 open('pwa/index.html','w').write(html)
-manifest={"name":"Kharcha Book","short_name":"Kharcha Book","description":"Personal expense tracker in rupees","id":"./","start_url":"./?source=pwa","scope":"./","display":"standalone","orientation":"portrait","background_color":"#F3F5F2","theme_color":"#0F5B4C","lang":"en-IN","categories":["finance","productivity"],
+manifest={"name":"Kharcha Book","short_name":"Kharcha Book","description":"Personal expense tracker in rupees","id":"./","start_url":"./?source=pwa","scope":"./","display":"standalone","orientation":"portrait","background_color":"#F3F5F2","theme_color":"#0F5B4C","lang":"en-IN","categories":["finance","productivity"],"share_target":{"action":"./","method":"GET","params":{"title":"title","text":"text","url":"url"}},
  "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}],
  "shortcuts":[{"name":"Add expense","short_name":"Add","url":"./?action=add","icons":[{"src":"icon-192.png","sizes":"192x192"}]},{"name":"Quick add","url":"./?action=quick","icons":[{"src":"icon-192.png","sizes":"192x192"}]}]}
 json.dump(manifest,open('pwa/manifest.webmanifest','w'),indent=1)

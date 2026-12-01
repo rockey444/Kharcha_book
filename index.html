@@ -160,6 +160,12 @@ main{max-width:760px;margin:0 auto;padding-block:14px 120px;padding-left:max(16p
 .heat .wd{font-size:10.5px;color:var(--ink-3);text-align:center;font-weight:600}
 .heat .h.today{outline:2px solid var(--marigold);outline-offset:-2px}
 .heat .h.blank{background:transparent}
+.heat .h{display:flex;flex-direction:column;gap:1px;align-items:center;justify-content:center;line-height:1.1}
+.heat .h .dn{font-size:12px;font-weight:600}.heat .h .da{font-size:9.5px;font-weight:600;opacity:.95}
+.heat .h.l1,.hk .l1{background:#CDEBD9;color:#0E4A33}.heat .h.l2,.hk .l2{background:#F7DDA0;color:#5C3D00}.heat .h.l3,.hk .l3{background:#F2B1A8;color:#6B1A12}
+.hkey{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:12.5px;color:var(--ink-2)}.hk{display:inline-flex;align-items:center;gap:6px}.hk i{width:14px;height:14px;border-radius:4px;display:inline-block}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .heat .h.l1,:root:not([data-theme="light"]) .hk .l1{background:#1F6B4A;color:#E3F7EC}:root:not([data-theme="light"]) .heat .h.l2,:root:not([data-theme="light"]) .hk .l2{background:#9A6B0E;color:#FFF3D6}:root:not([data-theme="light"]) .heat .h.l3,:root:not([data-theme="light"]) .hk .l3{background:#A8342A;color:#FFE5E1}}
+:root[data-theme="dark"] .heat .h.l1,:root[data-theme="dark"] .hk .l1{background:#1F6B4A;color:#E3F7EC}:root[data-theme="dark"] .heat .h.l2,:root[data-theme="dark"] .hk .l2{background:#9A6B0E;color:#FFF3D6}:root[data-theme="dark"] .heat .h.l3,:root[data-theme="dark"] .hk .l3{background:#A8342A;color:#FFE5E1}
 
 /* bottom nav */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
@@ -459,7 +465,7 @@ function parseText(raw){
 
 /* ---------------- persistence ---------------- */
 function setSync(){const el=$("#sync");if(!el)return;el.className="sync"+(S.pending?" busy":S.mode==="local"&&!window.__PWA?" off":"");
-  el.querySelector("span").textContent=S.mode==="connecting"?"Connecting…":S.pending?"Saving…":S.mode==="local"?(window.__PWA?"Saved on this phone":"Saved on this device only"):"Saved to your account"}
+  el.querySelector("span").textContent=S.mode==="connecting"?"Connecting…":S.pending?"Saving…":S.mode==="local"?(window.__PWA?(GD.on()?"Saved · Drive backup on":"Saved on this phone"):"Saved on this device only"):"Saved to your account"}
 const queues={};
 function queued(key,fn){const p=(queues[key]||Promise.resolve()).then(fn,fn);queues[key]=p.catch(()=>{});return p}
 async function withRetry(fn){try{return await fn()}catch(e){if(e&&e.code==="unavailable"){await new Promise(r=>setTimeout(r,600+Math.random()*900));return fn()}throw e}}
@@ -470,7 +476,7 @@ function saveLocal(){lsSet("kb.local",{months:S.months,settings:S.settings})}
 async function writeTxs(list){ // upsert (merge) many txns
   const byM={};for(const t of list){t.updatedAt=Date.now();const m=monthOf(t.date);(byM[m]=byM[m]||{})[t.id]=t;S.months[m]=S.months[m]||{items:{}};S.months[m].items=Object.assign({},S.months[m].items,{[t.id]:t})}
   bump();render();
-  if(S.mode!=="cloud"){saveLocal();return}
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
   S.pending++;setSync();
   try{for(const m in byM){await queued("m:"+m,async()=>{const ref=monthRef(m);const exists=S.months[m]&&S.months[m]._exists;
       if(exists)await withRetry(()=>ref.update({items:byM[m]}));
@@ -481,13 +487,13 @@ async function writeTxs(list){ // upsert (merge) many txns
 async function purgeTxs(list){ // permanent delete: rewrite month docs
   const ms=new Set();for(const t of list){const m=monthOf(t.date);if(S.months[m]){const it=Object.assign({},S.months[m].items);delete it[t.id];S.months[m].items=it;ms.add(m)}}
   bump();render();
-  if(S.mode!=="cloud"){saveLocal();return}
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
   S.pending++;setSync();
   try{for(const m of ms)await queued("m:"+m,()=>withRetry(()=>monthRef(m).set({items:S.months[m].items})))}catch(e){toast(errMsg(e))}finally{S.pending--;setSync()}
 }
 async function saveSettings(patchFn){
   const s=JSON.parse(JSON.stringify(st()));patchFn(s);S.settings=s;bump();render();
-  if(S.mode!=="cloud"){saveLocal();return}
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
   S.pending++;setSync();
   try{await queued("settings",()=>withRetry(()=>setRef().set(S.settings)))}catch(e){toast(errMsg(e))}finally{S.pending--;setSync()}
 }
@@ -498,7 +504,7 @@ async function boot(){
   const tryUse=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   [DB,USER]=await Promise.all([tryUse("db"),tryUse("user")]);
   tryUse("sample").then(x=>{SAMPLE=x;render()});tryUse("dictation").then(x=>{DICT=x});tryUse("downloads").then(x=>{DL=x});
-  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
+  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});setTimeout(()=>{autoBackupSoon(0);gmailSoon()},1500)}
   let id=null;try{id=USER?await USER.id():null}catch(e){}
   try{S.owner=USER?!!(await USER.isOwner()):false}catch(e){}
   if(!DB||!id){S.mode="local";if(local){S.months=local.months||{};S.settings=local.settings||null}S.monthsLoaded=S.settingsLoaded=true;bump();setSync();render();return}
@@ -564,12 +570,17 @@ function paceChart(m){
 function heatmap(m){
   const dim=daysIn(m);const first=new Date(m+"-01T00:00:00").getDay();const daily=new Array(dim+1).fill(0);
   for(const t of monthTx(m)){if(!posted(t))continue;const d=+t.date.slice(8);if(t.type==="expense")daily[d]+=t.amount;else if(t.type==="refund")daily[d]-=t.amount}
-  const max=Math.max(1,...daily);const t=todayStr();
+  const t=todayStr();const lim=+st().budget.monthly||0;
+  /* per-day yardstick: your monthly budget spread over the month, or (no budget) your usual day */
+  const nz=daily.slice(1).filter(v=>v>0).sort((a,b)=>a-b);const usual=nz.length?nz[Math.floor(nz.length/2)]:0;const per=lim?lim/dim:usual;
+  const lvl=v=>v<=0?0:!per?1:v<=per*(lim?0.6:1)?1:v<=per*(lim?1.2:2)?2:3;
+  const short=v=>v>=1e5?(v/1e5).toFixed(v>=1e6?0:1).replace(/\.0$/,"")+"L":v>=1000?(v/1000).toFixed(v>=1e4?0:1).replace(/\.0$/,"")+"k":String(Math.round(v));
   let h='<div class="heat">'+["S","M","T","W","T","F","S"].map(d=>'<div class="wd">'+d+'</div>').join("");
   for(let i=0;i<first;i++)h+='<div class="h blank"></div>';
-  for(let d=1;d<=dim;d++){const v=daily[d];const a=v>0?0.15+0.85*(v/max):0;const ds=m+"-"+pad(d);
-    h+='<button class="h'+(ds===t?" today":"")+'" data-act="day" data-d="'+ds+'" title="'+esc(dShort(ds)+": "+inr(v))+'" style="'+(v>0?"background:color-mix(in srgb,var(--brand) "+Math.round(a*100)+"%,var(--surface-2));color:"+(a>.55?"var(--brand-ink)":"var(--ink)"):"")+'">'+d+'</button>'}
-  return h+'</div>'}
+  for(let d=1;d<=dim;d++){const v=daily[d];const ds=m+"-"+pad(d);
+    h+='<button class="h l'+lvl(v)+(ds===t?" today":"")+'" data-act="day" data-d="'+ds+'" title="'+esc(dShort(ds)+": "+inr(v))+'"><span class="dn">'+d+'</span>'+(v>0?'<span class="da">₹'+short(v)+'</span>':"")+'</button>'}
+  const sw=(c,l)=>'<span class="hk"><i class="'+c+'"></i>'+l+'</span>';
+  return h+'</div><div class="hkey">'+sw("l1","कम")+sw("l2","ठीक-ठाक")+sw("l3","ज़्यादा")+'</div><div class="muted small" style="margin-top:4px">'+(lim?"रोज़ का बजट ≈ "+inr(Math.round(per))+" (महीने का बजट ÷ "+dim+" दिन). लाल = उस दिन बजट से काफ़ी ज़्यादा.":"आपके आम दिन (≈ "+inr(Math.round(per))+") से तुलना. Budget में महीने का बजट डालें तो उसी से तुलना होगी.")+' किसी दिन पर दबाएँ तो उस दिन के खर्चे दिखेंगे.</div>'}
 
 /* ---------------- views ---------------- */
 function viewHome(){
@@ -580,7 +591,8 @@ function viewHome(){
   if(S.mode==="local"&&!window.__PWA)h+='<div class="banner"><span>Saving on this device only. Open the app while signed in to Claude to keep your data safe in your account.</span></div>';
   if(window.__PWA){const n=txList().length;const lb=lsGet("kb.lastBackup",0);
     if(!n)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Bring in your old entries: pick the Excel file from My Expenses (it is in your Google Drive) or a Kharcha Book backup.</span><button class="btn sm primary" data-act="import">Import</button></div>';
-    else if(Date.now()-lb>7*864e5)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>'+(lb?"Last backup was "+Math.floor((Date.now()-lb)/864e5)+" days ago.":"No backup yet.")+'</b> Your data lives on this phone. Save a backup to Google Drive to keep it safe.</span><button class="btn sm primary" data-act="backup">Back up now</button></div>'}
+    else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Google Drive auto-backup is off.</b> Your data lives only on this phone. Turn it on once and backups happen on their own.</span><button class="btn sm primary" data-act="drive">Set up</button></div>';
+    else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
   h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div></div>'+monthBar();
   // hero
   const limit=+st().budget.monthly||0;
@@ -604,7 +616,7 @@ function viewHome(){
   if(!S.all)h+=insightsPanel();
   // pace + heatmap
   if(!S.all){h+='<section class="panel"><div class="ph"><h2>Spending pace</h2><span class="muted small">cumulative, day by day</span></div>'+paceChart(S.month)+'</section>';
-    h+='<section class="panel"><div class="ph"><h2>Daily calendar</h2><span class="muted small">darker = more spent</span></div>'+heatmap(S.month)+'</section>'}
+    h+='<section class="panel"><div class="ph"><h2>Daily calendar</h2><span class="muted small">हर दिन कितना खर्च हुआ</span></div>'+heatmap(S.month)+'</section>'}
   // recent
   const rec=list.slice(0,6);
   h+='<section class="panel"><div class="ph"><h2>Recent activity</h2><button class="link" data-act="tab-txns">View all</button></div>'+(rec.length?'<div>'+rec.map(t=>txRow(t,{showDate:true})).join("")+'</div>':'<div class="empty">No activity in this period.</div>')+'</section>';
@@ -696,7 +708,7 @@ function viewMore(){
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
   h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+'</section>';
-  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
+  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google Drive backup & Gmail",GD.on()?"Backup on"+(GM.on()?" · Gmail से खर्चे चालू":" · Gmail से खर्चे बंद"):"Off · tap to set up"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so keep a backup in Google Drive. Last backup: "+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   if(S.seed)h+='<section class="panel"><div class="ph"><h2>Old My Expenses data</h2></div><div class="muted small" style="margin-bottom:10px">'+(S.seed.rows||[]).length+' entries from your Excel export. Bringing them in again skips the ones already here.</div><button class="btn" data-act="importSeed">Bring in old data</button></section>';
   return h;
@@ -991,12 +1003,13 @@ async function importTxs(txs,newCats,pmsFound){
 async function importSeed(){if(!S.seed)return;const rows=S.seed.rows||[];const {txs,newCats}=rowsToTx(rows,"My Expenses");const pms=[...new Set(rows.map(r=>r[4]).filter(Boolean))];
   toast("Bringing in "+txs.length+" entries…");const r=await importTxs(txs,newCats,pms);
   if(S.seed.settings&&!S.settings){} toast(r.added+" entries added"+(r.skipped?", "+r.skipped+" already here":""));}
-function importSheet(){openSheet('<div class="shead"><h3>Import or restore</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Pick an Excel file exported from My Expenses or from this app, a CSV with Date, Description, Amount columns, or a full backup (.json). Entries already here are skipped.</div><input type="file" id="impf" accept=".xlsx,.xls,.csv,.json" class="inp" style="padding:10px;height:auto"><div id="impres" style="margin-top:12px"></div>',()=>{
+async function restoreData(data){if(!data||!data.kharchaBook)throw new Error("Not a Kharcha Book backup");
+  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
+  const have=new Set(txList().map(t=>t.id));const txs=(data.transactions||[]).filter(t=>t&&t.id&&!have.has(t.id));if(txs.length)await writeTxs(txs);return txs.length}
+function importSheet(){openSheet('<div class="shead"><h3>Import or restore</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Pick an Excel file exported from My Expenses or from this app, a CSV with Date, Description, Amount columns, or a full backup (.json). Entries already here are skipped.</div><input type="file" id="impf" accept=".xlsx,.xls,.csv,.json" class="inp" style="padding:10px;height:auto">'+(window.__PWA?'<button class="btn block" style="margin-top:10px" data-act="drive">Restore from Google Drive</button>':"")+'<div id="impres" style="margin-top:12px"></div>',()=>{
   $("#impf").onchange=async e=>{const f=e.target.files[0];if(!f)return;const out=$("#impres");out.innerHTML='<div class="muted">Reading '+esc(f.name)+'…</div>';
     try{
-      if(/\.json$/i.test(f.name)){const data=JSON.parse(await f.text());if(!data||!data.kharchaBook)throw new Error("Not a Kharcha Book backup");
-        if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
-        const have=new Set(txList().map(t=>t.id));const txs=(data.transactions||[]).filter(t=>t&&t.id&&!have.has(t.id));if(txs.length)await writeTxs(txs);out.innerHTML='<div class="banner" style="background:var(--good-soft)">Restored '+txs.length+' entries.</div>';return}
+      if(/\.json$/i.test(f.name)){const n=await restoreData(JSON.parse(await f.text()));out.innerHTML='<div class="banner" style="background:var(--good-soft)">Restored '+n+' entries.</div>';return}
       if(!window.XLSX)throw new Error("Excel reader didn't load. Check your internet.");
       const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true});
       const sh=wb.Sheets["Transactions"]||wb.Sheets[wb.SheetNames.find(n=>n!=="Summary")||wb.SheetNames[0]];
@@ -1036,6 +1049,132 @@ function exportSheet(){const t=todayStr();const firstY=t.slice(0,4)+"-01-01";
 async function backup(){const all=[];for(const m in S.months)for(const id in S.months[m].items||{}){const t=S.months[m].items[id];if(t&&!t.deleted)all.push(t)}
   const data=JSON.stringify({kharchaBook:1,exportedAt:new Date().toISOString(),settings:st(),transactions:all});
   if(await saveFile("kharcha-book-backup-"+todayStr()+".json",data,"application/json",true)){lsSet("kb.lastBackup",Date.now());render();toast(window.__PWA?"Backup ready. Choose Drive to keep it safe.":"Backup saved. Keep it in Google Drive.")}}
+
+/* ---------- Google Drive auto-backup (installed app only) ---------- */
+const GD={get scope(){return "https://www.googleapis.com/auth/drive"+(lsGet("kb.gmon",false)?" https://www.googleapis.com/auth/gmail.readonly":"")},folderName:"My Applications",knownFolder:"1IfREJEiXs6foXJBjrxN5vQfd-0690k8R",mainName:"Kharcha Book backup.json",
+  clientId:()=>lsGet("kb.gclient","")||window.__GCLIENT||"",on:()=>!!lsGet("kb.gon",false)&&!!GD.clientId(),
+  token:()=>{const t=lsGet("kb.gtok",null);return t&&t.exp>Date.now()+60000?t.v:null}};
+let _gis=null,_tc=null,_tcCb=null,_driveBusy=false;
+function loadGis(){if(_gis)return _gis;_gis=new Promise((res,rej)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return res();const s=document.createElement("script");s.src="https://accounts.google.com/gsi/client";s.async=true;s.onload=()=>res();s.onerror=()=>{_gis=null;rej(new Error("Google sign-in didn't load. Check your internet."))};document.head.appendChild(s)});return _gis}
+function tokenClient(){if(_tc)return _tc;_tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:GD.scope,callback:r=>{const cb=_tcCb;_tcCb=null;if(r&&r.access_token){lsSet("kb.gtok",{v:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000,sc:r.scope||""});cb&&cb.res(r.access_token);setTimeout(()=>{try{gmailSoon()}catch(e){}},1500)}else cb&&cb.rej(new Error((r&&r.error)||"Google sign-in was cancelled"))},error_callback:e=>{const cb=_tcCb;_tcCb=null;cb&&cb.rej(new Error(e&&e.type==="popup_closed"?"Google sign-in was closed":"Google sign-in was blocked"))}});return _tc}
+/* must be called inside a tap when no valid token: opens Google's window (closes itself when already allowed) */
+function getToken(interactive){const t=GD.token();if(t)return Promise.resolve(t);if(!window.google||!google.accounts){return loadGis().then(()=>interactive?getToken(true):Promise.reject(new Error("need_tap")))}
+  if(!interactive)return Promise.reject(new Error("need_tap"));return new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:lsGet("kb.gon",false)?"":"consent",login_hint:lsGet("kb.gemail","")||undefined})})}
+async function gfetch(url,opt){const t=GD.token();if(!t)throw new Error("need_tap");opt=opt||{};opt.headers=Object.assign({Authorization:"Bearer "+t},opt.headers||{});const r=await fetch(url,opt);
+  if(r.status===401){lsSet("kb.gtok",null);throw new Error("need_tap")}if(!r.ok){let m="";try{m=(await r.json()).error.message}catch(e){}throw new Error("Drive: "+(m||r.status))}return r}
+async function driveFolder(){let id=lsGet("kb.gfolder","");if(id)return id;
+  try{const r=await gfetch("https://www.googleapis.com/drive/v3/files/"+GD.knownFolder+"?fields=id,trashed");const j=await r.json();if(!j.trashed)id=j.id}catch(e){if(e.message==="need_tap")throw e}
+  if(!id){const q=encodeURIComponent("name='"+GD.folderName+"' and mimeType='application/vnd.google-apps.folder' and trashed=false");const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id)&spaces=drive")).json();id=j.files&&j.files[0]&&j.files[0].id}
+  if(!id){const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:GD.folderName,mimeType:"application/vnd.google-apps.folder"})})).json();id=j.id}
+  lsSet("kb.gfolder",id);return id}
+async function driveFind(folder,name){const q=encodeURIComponent("name='"+name.replace(/'/g,"\\'")+"' and '"+folder+"' in parents and trashed=false");const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,modifiedTime)&orderBy=modifiedTime desc")).json();return j.files&&j.files[0]}
+async function driveSave(folder,name,body){const f=await driveFind(folder,name);
+  if(f){await gfetch("https://www.googleapis.com/upload/drive/v3/files/"+f.id+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body});return f.id}
+  const b="kb"+uid();const mp="--"+b+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify({name,parents:[folder],mimeType:"application/json"})+"\r\n--"+b+"\r\nContent-Type: application/json\r\n\r\n"+body+"\r\n--"+b+"--";
+  const j=await (await gfetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",{method:"POST",headers:{"Content-Type":"multipart/related; boundary="+b},body:mp})).json();return j.id}
+function backupJson(){const all=[];for(const m in S.months)for(const id in S.months[m].items||{}){const t=S.months[m].items[id];if(t&&!t.deleted)all.push(t)}return JSON.stringify({kharchaBook:1,exportedAt:new Date().toISOString(),settings:st(),transactions:all})}
+function dataStamp(){return _ver+":"+txList().length+":"+(txList()[0]||{}).updatedAt}
+async function driveBackupNow(interactive){if(_driveBusy||!GD.on())return false;_driveBusy=true;
+  try{await getToken(interactive);const folder=await driveFolder();const body=backupJson();
+    await driveSave(folder,GD.mainName,body);await driveSave(folder,"Kharcha Book backup "+monthOf(todayStr())+".json",body);
+    lsSet("kb.gLast",Date.now());lsSet("kb.lastBackup",Date.now());lsSet("kb.gStamp",lsGet("kb.dirty",0));lsSet("kb.gErr","");return true}
+  catch(e){if(e.message!=="need_tap")lsSet("kb.gErr",e.message);throw e}finally{_driveBusy=false}}
+/* called after every change and on app open; never shows anything unless it fails twice */
+function markDirty(){lsSet("kb.dirty",(lsGet("kb.dirty",0)||0)+1)}
+function driveDue(){return GD.on()&&lsGet("kb.dirty",0)!==lsGet("kb.gStamp",-1)}
+let _autoT=null;
+function autoBackupSoon(delay){if(!window.__PWA||!driveDue())return;clearTimeout(_autoT);_autoT=setTimeout(()=>{if(GD.token())driveBackupNow(false).catch(()=>{})},delay==null?4000:delay)}
+/* on any tap: if a backup is due and the Google pass has expired, renew it (Google's window flashes and closes) */
+document.addEventListener("click",()=>{if(!window.__PWA||!driveDue()||GD.token()||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gTry",Date.now());driveBackupNow(true).then(()=>render()).catch(()=>{})},true);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&GD.token()&&driveDue())driveBackupNow(false).catch(()=>{})});
+async function driveRestore(){await getToken(true);const folder=await driveFolder();const f=await driveFind(folder,GD.mainName);if(!f)throw new Error("Drive में अभी कोई बैकअप नहीं मिला.");const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();return restoreData(data)}
+function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=lsGet("kb.gErr","");
+  const when=last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"अभी नहीं";
+  openSheet('<div class="shead"><h3>Google Drive backup</h3>'+closeBtn+'</div>'+
+  (on?'<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> हर बदलाव के बाद आपका डेटा अपने आप Google Drive के <b>My Applications</b> फ़ोल्डर में "Kharcha Book backup.json" में सेव होता है, और हर महीने की एक अलग कॉपी भी. आखिरी बैकअप: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">पिछली बार दिक्कत आई: '+esc(err)+'</div>':"")+
+    '<div class="row"><button class="btn primary" id="gnow">Back up now</button><button class="btn" id="grest">Restore from Drive</button><button class="btn ghost" id="goff">Turn off</button></div><div id="gres" style="margin-top:10px"></div>'+gmailBlock():
+  '<div class="muted small" style="margin-bottom:12px">एक बार जोड़ने के बाद बैकअप अपने आप होता रहेगा. Google पहली बार पूछेगा कि Kharcha Book आपकी Drive में फ़ाइल रख सकता है, Allow दबाएँ. ("Google hasn\'t verified this app" दिखे तो <b>Advanced → Go to Kharcha Book</b> दबाएँ. यह आपका अपना ऐप है.)</div>'+
+    '<div class="field"><label for="gcid">Google Client ID</label><input class="inp" id="gcid" autocomplete="off" placeholder="1234…apps.googleusercontent.com" value="'+esc(GD.clientId())+'"></div><button class="btn primary block" id="gcon">Connect Google Drive</button><div id="gres" style="margin-top:10px"></div>'),()=>{
+    const out=t=>{const o=$("#gres");if(o)o.innerHTML=t};
+    const con=$("#gcon");if(con)con.onclick=()=>{const v=$("#gcid").value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){out('<div class="banner" style="background:var(--bad-soft)">Client ID "…apps.googleusercontent.com" पर खत्म होनी चाहिए.</div>');return}
+      if(v!==lsGet("kb.gclient","")){_tc=null;lsSet("kb.gclient",v)}out('<div class="muted small">Google खुल रहा है…</div>');
+      const go=()=>new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"consent"})});
+      (window.google&&google.accounts?go():loadGis().then(()=>{out('<div class="muted small">तैयार. Connect दोबारा दबाएँ.</div>');return null}))
+        .then(tok=>{if(!tok)return;lsSet("kb.gon",true);lsSet("kb.gStamp",-1);out('<div class="muted small">बैकअप हो रहा है…</div>');return driveBackupNow(false).then(()=>{closeSheet();render();toast("Google Drive जुड़ गया. पहला बैकअप हो गया.")})})
+        .catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
+    const gn=$("#gnow");if(gn)gn.onclick=()=>{out('<div class="muted small">बैकअप हो रहा है…</div>');lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>{closeSheet();render();toast("Drive में बैकअप हो गया")}).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>'))};
+    const gr=$("#grest");if(gr)gr.onclick=()=>{out('<div class="muted small">Drive से ला रहा हूँ…</div>');driveRestore().then(n=>out('<div class="banner" style="background:var(--good-soft)">'+n+' entries वापस आईं.</div>')).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
+    wireGmail();
+    const go_=$("#goff");if(go_)go_.onclick=()=>{lsSet("kb.gon",false);lsSet("kb.gtok",null);closeSheet();render();toast("Drive backup बंद")};
+  })}
+
+/* ---------- Gmail: add bank / card / UPI alert emails automatically (installed app only) ---------- */
+const GM={scope:"https://www.googleapis.com/auth/gmail.readonly",on:()=>GD.on()&&!!lsGet("kb.gmon",false),
+  q:'(debited OR "has been debited" OR "was debited" OR spent OR "transaction alert" OR "txn alert" OR "you have paid" OR "payment of" OR "credited to your") -subject:(otp OR statement OR offer OR offers OR "minimum amount" OR "due date" OR reward OR "pre-approved" OR loan OR webinar)'};
+let _gmBusy=false;
+function gmSeen(){return lsGet("kb.gmSeen",[])||[]}
+function b64u(s){try{const bin=atob(String(s||"").replace(/-/g,"+").replace(/_/g,"/"));const by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return new TextDecoder().decode(by)}catch(e){return ""}}
+function mailText(p){if(!p)return "";const parts=[];(function walk(x){if(!x)return;if(x.mimeType==="text/plain"&&x.body&&x.body.data)parts.push(["t",b64u(x.body.data)]);else if(x.mimeType==="text/html"&&x.body&&x.body.data)parts.push(["h",b64u(x.body.data)]);(x.parts||[]).forEach(walk)})(p);
+  const t=parts.find(x=>x[0]==="t");if(t)return t[1];const h=parts.find(x=>x[0]==="h");if(!h)return "";
+  return h[1].replace(/<(style|script)[\s\S]*?<\/\1>/gi," ").replace(/<br\s*\/?>|<\/(p|div|tr|td|li)>/gi,". ").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&#8377;|&#x20b9;/gi,"₹").replace(/&[a-z#0-9]+;/gi," ")}
+/* pick the one sentence that actually describes the money movement */
+function mailCore(subject,body){const txt=(String(body||"").replace(/\s+/g," ")).slice(0,6000);
+  const sents=txt.split(/(?<=[.!])\s+(?=[A-Z])|\s{2,}|\.\s+\./);
+  const money=/(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:rs|inr)\b/i,verb=/debited|spent|paid|credited|withdrawn|sent|transferred|refund|reversed|purchase|transaction/i;
+  let bi=sents.findIndex(s=>money.test(s)&&verb.test(s)&&s.length<500),best=bi>=0?sents[bi]+(sents[bi+1]&&/^(info|at|to|merchant|towards)\b/i.test(sents[bi+1])?" "+sents[bi+1]:""):"";
+  if(!best){const i=txt.search(verb);if(i>=0&&money.test(txt.slice(Math.max(0,i-200),i+300)))best=txt.slice(Math.max(0,i-200),i+300)}
+  return best?best.trim():(money.test(subject)?subject:"")}
+function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach(h=>H[h.name.toLowerCase()]=h.value);
+  const subj=H.subject||"",core=mailCore(subj,mailText(msg.payload)||msg.snippet||"");if(!core)return null;
+  const all=(subj+" "+core).toLowerCase();
+  if(/\botp\b|one time password|will be debited|is due|due on|requested money|collect request|failed|declined|unsuccessful|e-?mandate.*(registered|created)|auto ?pay.*(set|registered)/.test(all))return null;
+  const p=parseText("Txn: "+core);if(!p.amount||p.amount<=0)return null;
+  if(!/debited|credited|spent|paid|withdrawn|sent|transferred|refund|revers|purchase|transaction of|used for|used at/i.test(all))return null;
+  const d=new Date(+msg.internalDate||Date.now());p.date=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+  if(!p.desc){const from=(H.from||"").replace(/<.*>/,"").replace(/"/g,"").trim();p.desc=from||"Bank alert"}
+  if(p.cat==="other"&&p.type==="expense"){const g=guessCat(core,"expense");if(g!=="other")p.cat=g}
+  return Object.assign(p,{id:uid(),source:"Gmail",status:"posted",notes:"",tags:[],createdAt:Date.now(),mailId:msg.id,_ts:+msg.internalDate||Date.now()})}
+async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true;
+  try{await getToken(interactive);
+    const last=lsGet("kb.gmLast",0),after=Math.floor((last?last-2*864e5:Date.now()-7*864e5)/1000);
+    const seen=new Set(gmSeen());let ids=[],page="";
+    for(let i=0;i<4;i++){const r=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q="+encodeURIComponent(GM.q+" after:"+after)+(page?"&pageToken="+page:""))).json();
+      (r.messages||[]).forEach(m=>{if(!seen.has(m.id))ids.push(m.id)});page=r.nextPageToken;if(!page)break}
+    const got=[];
+    for(const id of ids.slice(0,150)){try{const msg=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+id+"?format=full")).json();const t=mailToTx(msg);if(t)got.push(t)}catch(e){if(e.message==="need_tap")throw e}seen.add(id)}
+    got.sort((a,b)=>a._ts-b._ts);const add=[];
+    for(const t of got){
+      /* same payment often comes from both the bank and the UPI app: keep one */
+      if(add.some(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&Math.abs(o._ts-t._ts)<15*60000))continue;
+      /* already typed by hand or pasted from SMS: put it in review instead of counting twice */
+      if(txList().some(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&Math.abs(new Date(o.date)-new Date(t.date))<=864e5&&o.source!=="Gmail"))t.status="review";
+      delete t._ts;add.push(t)}
+    if(add.length)await writeTxs(add);
+    lsSet("kb.gmSeen",[...seen].slice(-3000));lsSet("kb.gmLast",Date.now());lsSet("kb.gmErr","");
+    if(add.length)toast(add.length+(add.length>1?" खर्चे":" खर्चा")+" Gmail से जुड़े"+(add.some(t=>t.status==="review")?" (कुछ review में)":""));
+    return add.length}
+  catch(e){if(e.message!=="need_tap")lsSet("kb.gmErr",/insufficient|scope|permission/i.test(e.message)?"Gmail पढ़ने की अनुमति नहीं मिली. Gmail वाला बटन फिर से दबाकर Allow करें.":e.message);throw e}
+  finally{_gmBusy=false}}
+function gmailDue(){return GM.on()&&Date.now()-lsGet("kb.gmLast",0)>30*60000}
+function gmailSoon(){if(window.__PWA&&gmailDue()&&GD.token())gmailScan(false).catch(()=>{})}
+setInterval(gmailSoon,10*60000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")setTimeout(gmailSoon,800)});
+document.addEventListener("click",()=>{if(!window.__PWA||!gmailDue()||GD.token()||_gmBusy||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gmTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gmTry",Date.now());gmailScan(true).then(()=>render()).catch(()=>{})},true);
+
+
+function gmailBlock(){const on=GM.on(),last=lsGet("kb.gmLast",0),err=lsGet("kb.gmErr","");const n=txList().filter(t=>t.source==="Gmail").length;
+  return '<h3 style="margin:22px 0 8px">Gmail से खर्चे अपने आप</h3>'+(on?
+    '<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> ऐप खुलते ही (और खुला रहे तो हर आधे घंटे) आपके Gmail में बैंक, कार्ड और UPI के नए alert ईमेल देखे जाते हैं और खर्चे अपने आप जुड़ जाते हैं. आखिरी जाँच: '+esc(last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"अभी नहीं")+' · अब तक '+n+' entries.</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">'+esc(err)+'</div>':"")+
+    '<div class="row"><button class="btn primary" id="gmnow">अभी जाँचें</button><button class="btn ghost" id="gmoff">बंद करें</button></div>':
+    '<div class="muted small" style="margin-bottom:10px">बैंक, क्रेडिट कार्ड और UPI ऐप जो "debited / spent" वाले ईमेल भेजते हैं, उन्हें पढ़कर खर्चे अपने आप जोड़ देगा. ऐप सिर्फ़ पढ़ता है, कोई ईमेल भेजता या मिटाता नहीं. जो खर्चा आप पहले से लिख चुके हैं, वह दोबारा गिना नहीं जाता, "review" में दिखता है.</div><button class="btn primary block" id="gmon">Gmail से खर्चे जोड़ना चालू करें</button>')+'<div id="gmres" style="margin-top:10px"></div>'}
+function wireGmail(){const out=t=>{const o=$("#gmres");if(o)o.innerHTML=t};const bad=e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>');
+  const done=n=>{closeSheet();render();toast(n?n+" entries Gmail से जुड़ीं":"Gmail देखा, कोई नया खर्चा नहीं मिला")};
+  const on=$("#gmon");if(on)on.onclick=()=>{lsSet("kb.gmon",true);_tc=null;lsSet("kb.gtok",null);out('<div class="muted small">Google खुल रहा है… Gmail वाले box पर भी ✓ लगाकर Continue दबाएँ.</div>');
+    new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"consent"})})
+      .then(tok=>{if(!String((lsGet("kb.gtok",{})||{}).sc||"").includes("gmail.readonly")){lsSet("kb.gmon",false);_tc=null;throw new Error("Gmail वाले box पर ✓ नहीं लगा था. फिर से दबाएँ और Gmail पढ़ने की अनुमति दें.")}
+        out('<div class="muted small">पिछले 7 दिन के बैंक ईमेल देख रहा हूँ…</div>');lsSet("kb.gmLast",0);return gmailScan(false)}).then(done).catch(e=>{if(!lsGet("kb.gmLast",0)&&/box/.test(e.message))lsSet("kb.gmon",false);bad(e)})};
+  const nw=$("#gmnow");if(nw)nw.onclick=()=>{out('<div class="muted small">Gmail देख रहा हूँ…</div>');gmailScan(true).then(done).catch(bad)};
+  const of=$("#gmoff");if(of)of.onclick=()=>{lsSet("kb.gmon",false);_tc=null;lsSet("kb.gtok",null);closeSheet();render();toast("Gmail से खर्चे जोड़ना बंद")}}
 
 /* ---------------- events ---------------- */
 document.addEventListener("click",e=>{
@@ -1086,6 +1225,7 @@ document.addEventListener("click",e=>{
     case "pmup":{const i=+b.dataset.i;if(i>0)saveSettings(s=>{const x=s.pms.splice(i,1)[0];s.pms.splice(i-1,0,x)});pmsSheet();break}
     case "rules":rulesSheet();break;
     case "aikey":aiKeySheet();break;
+    case "drive":closeSheet();driveSheet();break;
     case "ruledel":saveSettings(s=>{delete s.rules[b.dataset.k]});rulesSheet();break;
     case "trash":trashSheet();break;
     case "export":exportSheet();break;
@@ -1101,7 +1241,7 @@ function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false)}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);const q=new URLSearchParams(location.search),sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>{r.addEventListener("updatefound",()=>{const w=r.installing;w&&w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller){const b=document.getElementById("toastbox");if(b)b.innerHTML='<div class="toast" role="status"><span>A new version is ready.</span><button onclick="location.reload()">Update</button></div>'}})})}).catch(()=>{}))}</script></body></html>
