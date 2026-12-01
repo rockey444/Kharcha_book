@@ -572,7 +572,7 @@ function heatmap(m){
   for(let d=1;d<=dim;d++){const v=daily[d];const ds=m+"-"+pad(d);
     h+='<button class="h l'+lvl(v)+(ds===t?" today":"")+'" data-act="day" data-d="'+ds+'" title="'+esc(dShort(ds)+": "+inr(v))+'"><span class="dn">'+d+'</span>'+(v>0?'<span class="da">₹'+short(v)+'</span>':"")+'</button>'}
   const sw=(c,l)=>'<span class="hk"><i class="'+c+'"></i>'+l+'</span>';
-  return h+'</div><div class="hkey">'+sw("l1","कम")+sw("l2","ठीक-ठाक")+sw("l3","ज़्यादा")+'</div><div class="muted small" style="margin-top:4px">'+(lim?"रोज़ का बजट ≈ "+inr(Math.round(per))+" (महीने का बजट ÷ "+dim+" दिन). लाल = उस दिन बजट से काफ़ी ज़्यादा.":"आपके आम दिन (≈ "+inr(Math.round(per))+") से तुलना. Budget में महीने का बजट डालें तो उसी से तुलना होगी.")+' किसी दिन पर दबाएँ तो उस दिन के खर्चे दिखेंगे.</div>'}
+  return h+'</div><div class="hkey">'+sw("l1","Low")+sw("l2","Normal")+sw("l3","High")+'</div><div class="muted small" style="margin-top:4px">'+(lim?"Daily budget ≈ "+inr(Math.round(per))+" (monthly limit ÷ "+dim+" days). Red = well over budget that day.":"Compared with your usual day (≈ "+inr(Math.round(per))+"). Set a monthly limit in Budget to compare against it instead.")+' Tap a day to see its spends.</div>'}
 
 /* ---------------- views ---------------- */
 function viewHome(){
@@ -583,8 +583,8 @@ function viewHome(){
   if(S.mode==="local"&&!window.__PWA)h+='<div class="banner"><span>Saving on this device only. Open the app while signed in to Claude to keep your data safe in your account.</span></div>';
   if(window.__PWA){const n=txList().length;const lb=lsGet("kb.lastBackup",0);
     if(!n)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Bring in your old entries: pick the Excel file from My Expenses (it is in your Google Drive) or a Kharcha Book backup.</span><button class="btn sm primary" data-act="import">Import</button></div>';
-    else if(GD.on()&&!GD.token()&&(driveDue()||GM.on())&&Date.now()-lsGet("kb.gLast",0)>60*60000)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>Google से जुड़ाव रुका है.</b> एक tap करें, फिर बैकअप, Gmail के खर्चे और बदलाव अपने आप आ जाएँगे.</span><button class="btn sm primary" data-act="gsync">Sync करें</button></div>';
-    else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> '+(Object.values(lsGet("kb.stNeedPw",{})).includes("wrong")?'की PDF डाले गए password से नहीं खुली. Password दोबारा देख लें (बड़े-छोटे अक्षर भी).':'की PDF पर password है. एक बार डाल दें, फिर हर महीने अपने आप मिलान होगा.')+'</span><button class="btn sm primary" data-act="pdfpw">Password डालें</button></div>';
+    else if(GD.on()&&!GD.token()&&(driveDue()||GM.on())&&Date.now()-lsGet("kb.gLast",0)>60*60000)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>Google connection paused.</b> Tap once and backup, Gmail spends and changes will sync on their own.</span><button class="btn sm primary" data-act="gsync">Sync now</button></div>';
+    else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> '+(Object.values(lsGet("kb.stNeedPw",{})).includes("wrong")?'PDF did not open with the saved password. Check it again (capital and small letters too).':'PDF is password protected. Enter it once and it will be checked every month on its own.')+'</span><button class="btn sm primary" data-act="pdfpw">Enter password</button></div>';
     else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Google Drive auto-backup is off.</b> Your data lives only on this phone. Turn it on once and backups happen on their own.</span><button class="btn sm primary" data-act="drive">Set up</button></div>';
     else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
   h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div></div>'+monthBar();
@@ -610,7 +610,7 @@ function viewHome(){
   if(!S.all)h+=insightsPanel();
   // pace + heatmap
   if(!S.all){h+='<section class="panel"><div class="ph"><h2>Spending pace</h2><span class="muted small">cumulative, day by day</span></div>'+paceChart(S.month)+'</section>';
-    h+='<section class="panel"><div class="ph"><h2>Daily calendar</h2><span class="muted small">हर दिन कितना खर्च हुआ</span></div>'+heatmap(S.month)+'</section>'}
+    h+='<section class="panel"><div class="ph"><h2>Daily calendar</h2><span class="muted small">How much you spent each day</span></div>'+heatmap(S.month)+'</section>'}
   // recent
   const rec=list.slice(0,6);
   h+='<section class="panel"><div class="ph"><h2>Recent activity</h2><button class="link" data-act="tab-txns">View all</button></div>'+(rec.length?'<div>'+rec.map(t=>txRow(t,{showDate:true})).join("")+'</div>':'<div class="empty">No activity in this period.</div>')+'</section>';
@@ -656,7 +656,7 @@ function viewTxns(){
   h+='<div class="chips" style="margin-bottom:8px">'+[["all","All"],["expense","Expenses"],["refund","Refunds"],["transfer","Transfers"],["review","In review"],["dup","Duplicates"]].map(([k,l])=>'<button class="chip'+(S.ftype===k?" on":"")+'" data-act="ftype" data-k="'+k+'">'+l+'</button>').join("")+'</div>';
   h+='<div class="row" style="margin-bottom:6px"><select class="inp" id="fcat" style="flex:1;height:38px;min-width:120px"><option value="">All categories</option>'+cats().map(c=>'<option value="'+esc(c.id)+'"'+(S.fcat===c.id?" selected":"")+'>'+esc(c.name)+'</option>').join("")+'</select><select class="inp" id="fpm" style="flex:1;height:38px;min-width:120px"><option value="">All payment methods</option>'+st().pms.map(p=>'<option'+(S.fpm===p?" selected":"")+'>'+esc(p)+'</option>').join("")+'</select><select class="inp" id="fsort" style="width:auto;height:38px"><option value="date">Newest</option><option value="amount"'+(S.sort==="amount"?" selected":"")+'>Biggest</option></select></div>';
   h+='<div class="row" style="justify-content:space-between;margin:8px 0 2px"><span class="muted small num">'+list.length+' transactions · net '+inr(s.net)+'</span><button class="btn sm'+(S.selMode?" primary":"")+'" data-act="selmode">'+(S.selMode?"Done":"Select")+'</button></div>';
-  if(S.fcat||S.fpm||S.sort!=="date"||S.ftype!=="all"||S.q)h+='<button class="btn sm block" data-act="clearf" style="margin-bottom:8px">फ़िल्टर हटाएँ, सारे खर्चे तारीख से देखें</button>';
+  if(S.fcat||S.fpm||S.sort!=="date"||S.ftype!=="all"||S.q)h+='<button class="btn sm block" data-act="clearf" style="margin-bottom:8px">Clear filters and show all spends by date</button>';
   if(!list.length)h+='<div class="empty">'+(S.q||S.fcat||S.fpm||S.ftype!=="all"?"Nothing matches these filters.":"No transactions in this period yet.")+'</div>';
   else{let last="";let chunk=list.slice(0,S.limit||200);const dayTot={};for(const t of list){if(t.type==="expense")dayTot[t.date]=(dayTot[t.date]||0)+t.amount;else if(t.type==="refund")dayTot[t.date]=(dayTot[t.date]||0)-t.amount}
     for(const t of chunk){if(S.sort==="date"&&t.date!==last){last=t.date;h+='<div class="dayhead"><span>'+dLabel(t.date)+'</span><span class="num">'+(dayTot[t.date]?inr(dayTot[t.date]):"")+'</span></div>'}h+=txRow(t,{dup:!!dupOf(t),showDate:S.sort!=="date"})}
@@ -667,7 +667,7 @@ function viewTxns(){
 }
 function schedRow(x){const r=x.r;const pill=x.status==="paid"?'<span class="pill p-paid">Paid</span>':x.status==="skip"?'<span class="pill p-skip">Skipped</span>':x.status==="late"?'<span class="pill p-late">Overdue</span>':'<span class="pill p-due">Due '+dShort(x.date)+'</span>';
   const btns=x.status==="due"||x.status==="late"?'<button class="btn sm primary" data-act="paid" data-id="'+esc(r.id)+'" data-d="'+x.date+'">Paid</button><button class="btn sm ghost" data-act="skip" data-id="'+esc(r.id)+'" data-d="'+x.date+'" aria-label="Skip this time">Skip</button>':'<button class="btn sm ghost" data-act="unpaid" data-id="'+esc(r.id)+'" data-d="'+x.date+'">Undo</button>';
-  return '<div class="sched"><div class="grow" data-act="recedit" data-id="'+esc(r.id)+'" style="cursor:pointer" title="Edit"><b>'+esc(r.name)+' <span class="muted" style="font-weight:500;font-size:12px">✎ बदलें</span></b><span class="muted small">'+pill+' '+esc(cat(r.cat).name)+' · '+inr(+r.amount||0)+'</span></div><div class="row" style="flex-wrap:nowrap;gap:4px">'+btns+'</div></div>'}
+  return '<div class="sched"><div class="grow" data-act="recedit" data-id="'+esc(r.id)+'" style="cursor:pointer" title="Edit"><b>'+esc(r.name)+' <span class="muted" style="font-weight:500;font-size:12px">✎ Edit</span></b><span class="muted small">'+pill+' '+esc(cat(r.cat).name)+' · '+inr(+r.amount||0)+'</span></div><div class="row" style="flex-wrap:nowrap;gap:4px">'+btns+'</div></div>'}
 function viewIncome(){
   let h='<div class="pagehead"><div><h1>Income</h1><div class="sub">'+periodName()+'</div></div><button class="btn sm primary" data-act="addinc">+ Add income</button></div>'+monthBar();
   const list=periodTx().filter(t=>t.type==="income");const s=sums(periodTx());
@@ -690,7 +690,7 @@ function viewBudget(){
   h+='<div class="muted small" style="margin-top:10px">Spending counts posted purchases minus refunds. Transfers and entries in review are left out.</div></section>';
   // category limits
   const bc=byCat(monthTx(m));const rows=cats("expense").map(c=>{const L=catLimit(m,c.id);const sp=(bc.find(x=>x.id===c.id)||{v:0}).v;return {c,L,sp}}).filter(x=>x.L.total>0);
-  h+='<section class="panel"><div class="ph"><h2>Category limits</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="smartlim">पिछले खर्च से</button><button class="btn sm" data-act="catlimit">Set limit</button></div></div>';
+  h+='<section class="panel"><div class="ph"><h2>Category limits</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="smartlim">From past spends</button><button class="btn sm" data-act="catlimit">Set limit</button></div></div>';
   if(!rows.length)h+='<div class="empty">No category limits yet. Recurring payments add to their category limit on their own.</div>';
   for(const x of rows){const pct=x.sp/x.L.total*100;const rem=r2(x.L.total-x.sp);
     h+='<div class="catrow"><div style="min-width:0"><div class="catname"><span class="dot" style="background:'+esc(x.c.color)+'"></span><span>'+esc(x.c.name)+'</span></div><div class="muted small num">'+inr(x.sp)+' spent · '+[x.L.base?inr(x.L.base)+" base":null,x.L.rec?inr(x.L.rec)+" recurring":null].filter(Boolean).join(" + ")+'</div><div class="small num '+(rem<0?"neg":"pos")+'" style="font-weight:600">'+(rem<0?inr(-rem)+" over":inr(rem)+" remaining")+'</div></div><button class="btn sm ghost" data-act="catlimit" data-id="'+esc(x.c.id)+'" style="flex-direction:column;height:auto;padding:6px 8px;align-items:flex-end;gap:0"><span class="muted" style="font-size:11.5px;font-weight:500">Limit</span><span class="num" style="font-size:16px">'+inr(x.L.total)+'</span></button><div class="prog '+(pct>100?"over":pct>80?"warn":"")+'"><i style="width:'+Math.min(100,pct)+'%"></i></div></div>'}
@@ -702,8 +702,8 @@ function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
-  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords",(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · बदलने के लिए दबाएँ":"Card statement PDF खोलने के लिए"})()):"")+'</section>';
-  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google Drive backup & Gmail",GD.on()?"Backup on"+(GM.on()?" · Gmail से खर्चे चालू":" · Gmail से खर्चे बंद"):"Off · tap to set up"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
+  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords",(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google Drive backup & Gmail",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Off · tap to set up"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so keep a backup in Google Drive. Last backup: "+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   if(S.seed)h+='<section class="panel"><div class="ph"><h2>Old My Expenses data</h2></div><div class="muted small" style="margin-bottom:10px">'+(S.seed.rows||[]).length+' entries from your Excel export. Bringing them in again skips the ones already here.</div><button class="btn" data-act="importSeed">Bring in old data</button></section>';
   return h;
@@ -743,7 +743,7 @@ function txSheet(t,isNew,extra){
   '<div class="field"><label for="fnotes">Note (optional)</label><input class="inp" id="fnotes" value="'+esc(t.notes||"")+'" placeholder="Anything to remember"></div>'+
   '<label class="row small" style="margin-bottom:14px;gap:8px"><input type="checkbox" id="frev"'+(t.status==="review"?" checked":"")+' style="width:18px;height:18px"> Needs review (not counted yet)</label>'+
   '<div id="dupwarn"></div><div class="row" style="flex-wrap:nowrap">'+(isNew?"":'<button type="button" class="btn danger" data-act="deltx" data-id="'+esc(t.id)+'" aria-label="Delete">'+ICON.trash+'</button>')+'<button type="submit" class="btn primary block" style="flex:1">'+(isNew?"Save":"Save changes")+'</button></div>'+
-  (isNew||t.recId||t.type==="refund"?"":'<button type="button" class="btn block" style="margin-top:10px" data-act="mkrec" data-id="'+esc(t.id)+'">🔁 इसे Recurring बनाएँ</button>')+(isNew?"":'<div class="muted small" style="margin-top:10px">Source: '+esc(t.source||"Manual")+'</div>')+'</form>';
+  (isNew||t.recId||t.type==="refund"?"":'<button type="button" class="btn block" style="margin-top:10px" data-act="mkrec" data-id="'+esc(t.id)+'">🔁 Make this recurring</button>')+(isNew?"":'<div class="muted small" style="margin-top:10px">Source: '+esc(t.source||"Manual")+'</div>')+'</form>';
   openSheet(html,sh=>{
     let type=t.type,catSel=t.cat,catTouched=!isNew;
     const amt=$("#famt"),desc=$("#fdesc");if(isNew&&!t.amount)setTimeout(()=>amt.focus(),60);
@@ -782,7 +782,7 @@ function wireMic(btn,ta,onDone,auto,onInput){const D=getDict();if(!D||!btn){if(b
   const label=t=>{const sp=btn.querySelector("span.l");if(sp)sp.textContent=t};
   D.onPartial&&D.onPartial(({text})=>{ta.value=(baseTxt+" "+text).trim();onInput&&onInput()});
   D.onFinal&&D.onFinal(({text})=>{baseTxt=(baseTxt+" "+text).trim();ta.value=baseTxt;onInput&&onInput();if(onDone){try{D.stop()}catch(e){}onDone(baseTxt)}});
-  D.onState&&D.onState(({state})=>{on=state==="listening";btn.classList.toggle("live",on);label(on?"Listening… tap to stop":"Speak");const hint=$("#micstate");if(hint)hint.textContent=on?"सुन रहा हूँ… बोलिए":""});
+  D.onState&&D.onState(({state})=>{on=state==="listening";btn.classList.toggle("live",on);label(on?"Listening… tap to stop":"Speak");const hint=$("#micstate");if(hint)hint.textContent=on?"Listening… speak now":""});
   dictStop=()=>{try{D.stop()}catch(e){}dictStop=null};
   const go=()=>{baseTxt=ta.value.trim();D.start().catch(e=>{if(e&&e.code==="not_granted"){btn.remove();toast("Microphone is off. Allow it in Chrome settings, or type instead.")}else if(e&&e.code!=="dismissed")toast("Couldn't start the mic. Tap Speak to try again.")})};
   btn.onclick=()=>{if(on){D.stop().catch(()=>{});return}go()};
@@ -797,16 +797,16 @@ function saveQuick(p,raw){
 function quickSheet(sms){
   const voice=!sms&&!!getDict();
   const html='<div class="shead"><h3>'+(sms?"Paste bank SMS":"Quick add")+'</h3>'+closeBtn+'</div>'+
-  '<div class="muted small" style="margin-bottom:10px">'+(sms?"Copy a bank, card or UPI message and paste it here. The amount, shop, date and card are filled in for you.":"बोलिए या लिखिए, जैसे <b>500 रुपये रमेश को दिए</b>, <b>50 के अमरूद खरीदे</b>, <b>kal 1200 dinner zomato</b>. Amount सुनते ही अपने आप सेव हो जाएगा.")+'</div>'+
+  '<div class="muted small" style="margin-bottom:10px">'+(sms?"Copy a bank, card or UPI message and paste it here. The amount, shop, date and card are filled in for you.":"Speak or type, like <b>paid 500 to Ramesh</b>, <b>50 for guavas</b>, <b>yesterday 1200 dinner zomato</b>. It saves on its own once it hears an amount.")+'</div>'+
   (voice?'<div id="micstate" class="small" style="color:var(--bad);font-weight:600;min-height:18px;margin-bottom:6px"></div>':"")+
-  '<div class="field"><textarea class="inp" id="qtext" enterkeyhint="done" placeholder="'+(sms?"Rs.450.00 debited from A/c XX1234 on 01-12-26 to VPA zomato@icici UPI Ref 6123…":"e.g. 50 के अमरूद खरीदे")+'"'+(sms?"":' style="min-height:64px"')+'></textarea></div>'+
+  '<div class="field"><textarea class="inp" id="qtext" enterkeyhint="done" placeholder="'+(sms?"Rs.450.00 debited from A/c XX1234 on 01-12-26 to VPA zomato@icici UPI Ref 6123…":"e.g. 50 for guavas")+'"'+(sms?"":' style="min-height:64px"')+'></textarea></div>'+
   '<div class="row" style="flex-wrap:nowrap">'+(voice?'<button class="btn mic" id="micbtn" type="button">'+ICON.mic+'<span class="l">Speak</span></button>':"")+(sms?'<button class="btn" id="pastebtn" type="button">Paste</button>':"")+'<button class="btn primary block" id="qgo" style="flex:1">'+(sms?"Continue":"Save")+'</button></div><div id="qprev" style="margin-top:12px"></div>'+(sms?"":'<button class="link small" id="qedit" style="margin-top:6px">Check details before saving</button>');
   openSheet(html,()=>{
     const ta=$("#qtext");if(!voice)setTimeout(()=>ta.focus(),60);
-    const preview=()=>{const p=parseText(ta.value);$("#qprev").innerHTML=ta.value.trim()&&p.amount?'<div class="sched"><div class="grow"><b>'+esc(p.desc||cat(p.cat).name)+'</b><span class="muted small">'+esc(cat(p.cat).name)+' · '+dShort(p.date)+(p.pm?" · "+esc(p.pm):"")+' · '+p.type+'</span></div><b class="num">'+inr(p.amount)+'</b></div>':ta.value.trim()?'<div class="muted small">Amount नहीं मिला. 50, 500 जैसी रकम बोलिए या लिखिए.</div>':""};
+    const preview=()=>{const p=parseText(ta.value);$("#qprev").innerHTML=ta.value.trim()&&p.amount?'<div class="sched"><div class="grow"><b>'+esc(p.desc||cat(p.cat).name)+'</b><span class="muted small">'+esc(cat(p.cat).name)+' · '+dShort(p.date)+(p.pm?" · "+esc(p.pm):"")+' · '+p.type+'</span></div><b class="num">'+inr(p.amount)+'</b></div>':ta.value.trim()?'<div class="muted small">No amount found. Say or type an amount like 50 or 500.</div>':""};
     ta.addEventListener("input",preview);
     const pb=$("#pastebtn");if(pb)pb.onclick=async()=>{try{const t=await navigator.clipboard.readText();ta.value=t;preview()}catch(e){toast("Long-press the box and choose Paste")}};
-    const commit=()=>{const p=parseText(ta.value);if(!p.amount){preview();toast("Amount नहीं मिला, फिर से बोलिए");return false}
+    const commit=()=>{const p=parseText(ta.value);if(!p.amount){preview();toast("No amount found, please say it again");return false}
       if(sms){closeSheet();txSheet(p,true,'<div class="muted small" style="margin:-4px 0 10px">Check the details, then save.</div>')}else saveQuick(p,ta.value);return true};
     $("#qgo").onclick=commit;
     const qe=$("#qedit");if(qe)qe.onclick=()=>{const p=parseText(ta.value);if(!p.amount){toast("Add an amount, for example 250");return}closeSheet();txSheet(p,true)};
@@ -827,7 +827,7 @@ function spendAnalysis(q){
   // spend by same day-of-month in previous months (pace comparison)
   const paceTo=x=>monthTx(x).filter(tt=>+tt.date.slice(8)<=day&&posted(tt)).reduce((a,tt)=>a+(tt.type==="expense"?tt.amount:tt.type==="refund"?-tt.amount:0),0);
   const pacePrev=prevMs.map(paceTo).reduce((a,b)=>a+b,0)/3;
-  const cap=lim||(s.inc>0?s.inc:(prevInc.reduce((a,b)=>a+b,0)/3||0));const capName=lim?"monthly limit":s.inc>0?"इस महीने की income":"औसत income";
+  const cap=lim||(s.inc>0?s.inc:(prevInc.reduce((a,b)=>a+b,0)/3||0));const capName=lim?"monthly limit":s.inc>0?"this month's income":"average income";
   const after=r2(cap-s.net-due-amount);const perDay=after/left;
   let cd=null;
   if(catId){const L=catLimit(m,catId).total;const now=monthNet(m,catId);const avg=prevMs.map(x=>monthNet(x,catId)).reduce((a,b)=>a+b,0)/3;
@@ -841,23 +841,23 @@ function spendAnalysis(q){
       recent:pool.slice(0,6).map(x=>({date:x.date,desc:x.desc,amount:x.amount})),daysSinceLast:last?Math.round((new Date(t)-new Date(last.date))/864e5):null,avgGapDays:avgGap?Math.round(avgGap):null,avgAmount:avgAmt?Math.round(avgAmt):null,label:same.length>=2?(p.desc||""):cat(catId).name}}
   // verdict scoring
   let score=0;const why=[];
-  if(!amount){return {err:"सवाल में रकम नहीं मिली. जैसे: क्या मुझे 500 का पेट्रोल भरवाना चाहिए?"}}
-  if(cap){why.push(capName+" "+inr(cap)+" है. अब तक "+inr(s.net)+" खर्च हुए और "+inr(due)+" के पेमेंट अभी बाकी हैं.");
-    if(after<0){score-=3;why.push("यह खर्च करने पर आप "+inr(-after)+" ऊपर चले जाएँगे.")}
-    else{if(amount>cap*0.2){score-=1;why.push("यह अकेला खर्च महीने के बजट का "+Math.round(amount/cap*100)+"% है, जो बड़ा है.")}why.push("इसके बाद "+inr(after)+" बचेंगे, यानी बाकी "+left+" दिनों के लिए लगभग "+inr(Math.floor(perDay))+" रोज़.");if(perDay<300)score-=1;if(after<cap*0.1)score-=1;else score+=1}}
-  else why.push("कोई monthly limit या income नहीं मिली, इसलिए पूरी तुलना नहीं हो सकी. Budget में limit सेट करें.");
-  if(pacePrev>0&&day>=5){const r=s.net/pacePrev;if(r>1.25){score-=1;why.push("आज की तारीख तक आप पिछले 3 महीनों के औसत ("+inr(Math.round(pacePrev))+") से "+Math.round((r-1)*100)+"% ज़्यादा खर्च कर चुके हैं.")}
-    else if(r<0.85){score+=1;why.push("आज की तारीख तक आपका खर्च पिछले 3 महीनों के औसत ("+inr(Math.round(pacePrev))+") से "+Math.round((1-r)*100)+"% कम है. अच्छा चल रहा है.")}
-    else why.push("आपका खर्च पिछले 3 महीनों जैसी ही रफ़्तार पर है.")}
+  if(!amount){return {err:"No amount in the question. For example: Should I fill petrol for 500?"}}
+  if(cap){why.push("Your "+capName+" is "+inr(cap)+". Spent so far "+inr(s.net)+", and "+inr(due)+" of payments are still due.");
+    if(after<0){score-=3;why.push("This spend would put you "+inr(-after)+" over.")}
+    else{if(amount>cap*0.2){score-=1;why.push("This one spend is "+Math.round(amount/cap*100)+"% of the monthly budget, which is large.")}why.push("After this, "+inr(after)+" is left, about "+inr(Math.floor(perDay))+" a day for the remaining "+left+" days.");if(perDay<300)score-=1;if(after<cap*0.1)score-=1;else score+=1}}
+  else why.push("No monthly limit or income found, so a full comparison is not possible. Set a limit in Budget.");
+  if(pacePrev>0&&day>=5){const r=s.net/pacePrev;if(r>1.25){score-=1;why.push("By this date you have spent "+Math.round((r-1)*100)+"% more than your 3-month average ("+inr(Math.round(pacePrev))+").")}
+    else if(r<0.85){score+=1;why.push("By this date you have spent "+Math.round((1-r)*100)+"% less than your 3-month average ("+inr(Math.round(pacePrev))+"). Going well.")}
+    else why.push("You are spending at the same pace as the last 3 months.")}
   if(cd){const c=cd;
-    if(c.limit){const rem=r2(c.limit-c.spentThisMonth-c.catDue-amount);if(rem<0){score-=1;why.push(c.name+" की limit "+inr(c.limit)+" से "+inr(-rem)+" ऊपर हो जाएगा.")}else why.push(c.name+" की limit में "+inr(rem)+" बचेंगे.")}
-    if(c.avgLast3Months>0){const proj=c.spentThisMonth+amount;const r=proj/c.avgLast3Months;why.push(c.name+" पर इस महीने "+inr(c.spentThisMonth)+" हुए हैं, आम तौर पर पूरे महीने में "+inr(Math.round(c.avgLast3Months))+" होते हैं.");if(r>1.3&&day<dim*0.7){score-=1}}
-    if(c.daysSinceLast!=null&&c.avgGapDays){if(c.daysSinceLast>=c.avgGapDays*0.7){score+=1;why.push("आखिरी बार "+c.daysSinceLast+" दिन पहले ("+inr(c.recent[0].amount)+"), और आप आम तौर पर हर ~"+c.avgGapDays+" दिन में यह खर्च करते हैं. तो यह ज़रूरी और समय पर है.")}
-      else{score-=1;why.push("आखिरी बार सिर्फ़ "+c.daysSinceLast+" दिन पहले ("+inr(c.recent[0].amount)+"), जबकि आम तौर पर ~"+c.avgGapDays+" दिन का अंतर रहता है. थोड़ा जल्दी है.")}}
-    if(c.avgAmount&&amount>c.avgAmount*1.8){score-=1;why.push("यह रकम आपकी आम "+inr(c.avgAmount)+" से काफ़ी ज़्यादा है.")}}
+    if(c.limit){const rem=r2(c.limit-c.spentThisMonth-c.catDue-amount);if(rem<0){score-=1;why.push(c.name+" would go "+inr(-rem)+" over its "+inr(c.limit)+" limit.")}else why.push(inr(rem)+" would be left in the "+c.name+" limit.")}
+    if(c.avgLast3Months>0){const proj=c.spentThisMonth+amount;const r=proj/c.avgLast3Months;why.push("This month "+inr(c.spentThisMonth)+" spent on "+c.name+"; a usual full month is "+inr(Math.round(c.avgLast3Months))+".");if(r>1.3&&day<dim*0.7){score-=1}}
+    if(c.daysSinceLast!=null&&c.avgGapDays){if(c.daysSinceLast>=c.avgGapDays*0.7){score+=1;why.push("Last time was "+c.daysSinceLast+" days ago ("+inr(c.recent[0].amount)+"), and you usually spend on this every ~"+c.avgGapDays+" days. So it is due and on time.")}
+      else{score-=1;why.push("Last time was only "+c.daysSinceLast+" days ago ("+inr(c.recent[0].amount)+"), while the usual gap is ~"+c.avgGapDays+" days. A bit early.")}}
+    if(c.avgAmount&&amount>c.avgAmount*1.8){score-=1;why.push("This amount is much higher than your usual "+inr(c.avgAmount)+".")}}
   const essential=["fuel","food","health","home","subs","insurance","invest","vehicle"].includes(catId);if(essential)score+=1;
   const level=cap&&after<0?"no":score>=1?"yes":score<=-2?"no":"maybe";
-  const head=level==="yes"?"हाँ, कर लीजिए":level==="maybe"?"सोच-समझकर करें":"अभी रुकिए";
+  const head=level==="yes"?"Yes, go ahead":level==="maybe"?"Think it over":"Wait for now";
   const ctx={question:q,today:t,amount,category:cd?cd.name:"Unknown",month:{name:mLabel(m),daysLeft:left,spentSoFar:s.net,income:s.inc,monthlyLimit:lim||null,paymentsStillDue:due,leftAfterThis:cap?after:null,perDayAfter:cap?Math.floor(perDay):null},
     last3Months:prevMs.map((x,i)=>({month:mLabel(x),spent:Math.round(prevTot[i]),income:Math.round(prevInc[i])})),paceVsUsual:pacePrev?{spentByThisDateThisMonth:s.net,avgByThisDateLast3Months:Math.round(pacePrev)}:null,
     categoryDetail:cd,topCategoriesThisMonth:byCat(monthTx(m)).slice(0,6).map(x=>({name:cat_(x.id),spent:x.v})),dueThisMonth:schedFor(m).filter(x=>x.status==="due"||x.status==="late").map(x=>({name:x.r.name,amount:+x.r.amount,date:x.date})),appVerdict:head};
@@ -865,7 +865,7 @@ function spendAnalysis(q){
 }
 function cat_(id){return cat(id).name}
 /* ---------- Claude advice ---------- */
-const AI_SYSTEM="You are a careful, friendly personal-finance adviser inside an Indian expense-tracker app. The user asks in Hindi or Hinglish whether to make a purchase. Use ONLY the JSON data given (amounts in INR); never invent numbers. Reply in simple Hindi (Devanagari) with rupee amounts in Indian format like ₹1,25,000. Format: first line is the verdict in bold-free plain text: 'हाँ', 'सोच-समझकर' or 'नहीं' followed by a short reason. Then 3 to 5 short lines starting with '• ' that reason step by step: budget left after this purchase, how this month's pace compares with the last 3 months, how this category compares with usual, how recently they made a similar purchase, and whether they are being extravagant. End with one practical tip starting with 'सुझाव:'. Under 130 words. No markdown headings, no asterisks.";
+const AI_SYSTEM="You are a careful, friendly personal-finance adviser inside an Indian expense-tracker app. The user asks in Hindi or Hinglish whether to make a purchase. Use ONLY the JSON data given (amounts in INR); never invent numbers. Reply in simple English with rupee amounts in Indian format like ₹1,25,000. Format: first line is the verdict in bold-free plain text: 'Yes', 'Think it over' or 'No' followed by a short reason. Then 3 to 5 short lines starting with '• ' that reason step by step: budget left after this purchase, how this month's pace compares with the last 3 months, how this category compares with usual, how recently they made a similar purchase, and whether they are being extravagant. End with one practical tip starting with 'Tip:'. Under 130 words. No markdown headings, no asterisks.";
 function aiAvailable(){return !!SAMPLE||!!lsGet("kb.apiKey","")}
 let _sdk=null;
 async function claudeClient(){const key=lsGet("kb.apiKey","");if(!key)throw {code:"no_key"};if(!_sdk){_sdk=(await import("./anthropic-sdk.mjs")).default}return new _sdk({apiKey:key,dangerouslyAllowBrowser:true})}
@@ -878,18 +878,18 @@ async function askClaude(ctx,onText){
   const msg=await stream.finalMessage();if(msg.stop_reason==="refusal")throw {code:"refusal"};
   return msg.content.filter(b=>b.type==="text").map(b=>b.text).join("")||text;
 }
-function aiErr(e){const st_=e&&(e.status||e.code);if(st_===401||st_==="no_key")return "API key सही नहीं है. More → Claude AI में key दोबारा डालें.";if(st_===429||st_==="rate_limited")return "Claude अभी व्यस्त है, एक मिनट बाद पूछें.";if(st_===400&&/credit/i.test(e.message||""))return "आपके Anthropic अकाउंट में credit नहीं है. console.anthropic.com पर credit जोड़ें.";if(st_==="not_granted")return "Claude की अनुमति बंद है.";if(st_==="refusal")return "Claude ने इसका जवाब नहीं दिया.";if(!navigator.onLine)return "इंटरनेट नहीं है. ऊपर ऐप का अपना जवाब देखें.";return "Claude से जवाब नहीं मिला. फिर से कोशिश करें."}
+function aiErr(e){const st_=e&&(e.status||e.code);if(st_===401||st_==="no_key")return "The API key is not valid. Enter it again in More → Claude AI.";if(st_===429||st_==="rate_limited")return "Claude is busy right now, ask again in a minute.";if(st_===400&&/credit/i.test(e.message||""))return "Your Anthropic account has no credit. Add credit at console.anthropic.com.";if(st_==="not_granted")return "Claude access is turned off.";if(st_==="refusal")return "Claude did not answer this.";if(!navigator.onLine)return "No internet. See the app's own answer above.";return "No answer from Claude. Please try again."}
 function askSheet(){
   const voice=!!getDict();
-  const html='<div class="shead"><h3>Should I spend?</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:10px">बोलकर या लिखकर पूछिए, जैसे <b>क्या मुझे 500 का पेट्रोल भरवाना चाहिए?</b> मैं आपका बजट, इस महीने का खर्च, पिछले 3 महीने और पिछली ऐसी ही खरीद देखकर बताऊँगा.</div>'+
+  const html='<div class="shead"><h3>Should I spend?</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:10px">Ask by voice or typing, like <b>Should I fill petrol for 500?</b> The answer looks at your budget, this month\'s spending, the last 3 months and your last similar purchase.</div>'+
   (voice?'<div id="micstate" class="small" style="color:var(--bad);font-weight:600;min-height:18px;margin-bottom:6px"></div>':"")+
-  '<div class="field"><textarea class="inp" id="aq" enterkeyhint="send" style="min-height:64px" placeholder="क्या मुझे 2000 के जूते लेने चाहिए?"></textarea></div>'+
+  '<div class="field"><textarea class="inp" id="aq" enterkeyhint="send" style="min-height:64px" placeholder="Should I buy shoes for 2000?"></textarea></div>'+
   '<div class="row" style="flex-wrap:nowrap">'+(voice?'<button class="btn mic" id="amic" type="button">'+ICON.mic+'<span class="l">Speak</span></button>':"")+'<button class="btn primary block" id="ago" style="flex:1">Ask</button></div><div id="ares"></div>';
   openSheet(html,()=>{const ta=$("#aq");if(!voice)setTimeout(()=>ta.focus(),60);
-    const run=async()=>{const q=ta.value.trim();if(!q){toast("सवाल लिखिए या बोलिए");return}
+    const run=async()=>{const q=ta.value.trim();if(!q){toast("Type or say your question");return}
       const r=spendAnalysis(q);const out=$("#ares");if(r.err){out.innerHTML='<div class="banner" style="margin-top:10px">'+esc(r.err)+'</div>';return}
       out.innerHTML='<div class="verdict '+r.level+'" style="margin-top:12px"><div class="vh">'+esc(r.head)+'</div><div class="small muted" style="margin-top:2px">'+inr(r.amount)+(r.ctx.categoryDetail?" · "+esc(r.ctx.categoryDetail.name):"")+'</div><ul>'+r.why.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>'+
-        (aiAvailable()?'<div class="flabel" style="margin-top:14px">Claude की राय</div><div class="ai" id="aiOut">सोच रहा हूँ…</div>':'<div class="muted small" style="margin-top:10px">और गहराई से जवाब के लिए Claude जोड़ें: <button class="link" data-act="aikey">More → Claude AI</button></div>');
+        (aiAvailable()?'<div class="flabel" style="margin-top:14px">Claude\'s view</div><div class="ai" id="aiOut">Thinking…</div>':'<div class="muted small" style="margin-top:10px">For a deeper answer, add Claude: <button class="link" data-act="aikey">More → Claude AI</button></div>');
       if(aiAvailable()){const box=$("#aiOut");try{const txt=await askClaude(r.ctx,t=>{if(box.isConnected)box.textContent=t});if(box.isConnected)box.textContent=txt}catch(e){if(box.isConnected)box.textContent=aiErr(e)}}};
     $("#ago").onclick=run;ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();run()}});
     if(voice)wireMic($("#amic"),ta,()=>setTimeout(run,300),true);
@@ -897,15 +897,15 @@ function askSheet(){
 }
 function aiKeySheet(){const key=lsGet("kb.apiKey","");const model=lsGet("kb.model","claude-opus-5-5");
   openSheet('<div class="shead"><h3>Claude AI</h3>'+closeBtn+'</div>'+(SAMPLE?'<div class="banner" style="background:var(--good-soft)">Claude is already on here through your Claude account. No key needed.</div>':
-  '<div class="muted small" style="margin-bottom:12px">"Should I spend?" में Claude की राय के लिए अपनी Anthropic API key डालें. Key सिर्फ़ इसी फ़ोन में रहती है और सीधे Anthropic को भेजी जाती है.<br><br><b>Key कैसे लें:</b> console.anthropic.com पर लॉगिन करें → Billing में थोड़ा credit जोड़ें ($5 काफ़ी है) → API keys → Create key → यहाँ पेस्ट करें. एक सवाल पर लगभग ₹1–3 लगते हैं.</div>'+
+  '<div class="muted small" style="margin-bottom:12px">Enter your Anthropic API key to get Claude\'s view in "Should I spend?". The key stays only on this phone and is sent straight to Anthropic.<br><br><b>How to get a key:</b> sign in at console.anthropic.com → add a little credit in Billing ($5 is enough) → API keys → Create key → paste it here. Each question costs about ₹1–3.</div>'+
   '<div class="field"><label for="akey">API key</label><input class="inp" id="akey" type="password" autocomplete="off" placeholder="sk-ant-…" value="'+esc(key)+'"></div>'+
-  '<div class="field"><label for="amodel">Model</label><select class="inp" id="amodel">'+[["claude-opus-5-5","Claude Opus 5.5 (सबसे अच्छी reasoning)"],["claude-sonnet-5-5","Claude Sonnet 5.5 (सस्ता, तेज़)"],["claude-haiku-5-5","Claude Haiku 5.5 (सबसे सस्ता)"]].map(([v,l])=>'<option value="'+v+'"'+(v===model?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
+  '<div class="field"><label for="amodel">Model</label><select class="inp" id="amodel">'+[["claude-opus-5-5","Claude Opus 5.5 (best reasoning)"],["claude-sonnet-5-5","Claude Sonnet 5.5 (cheaper, faster)"],["claude-haiku-5-5","Claude Haiku 5.5 (cheapest)"]].map(([v,l])=>'<option value="'+v+'"'+(v===model?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
   '<div class="row" style="flex-wrap:nowrap">'+(key?'<button class="btn" id="kdel">Remove</button>':"")+'<button class="btn" id="ktest">Test</button><button class="btn primary block" id="ksave" style="flex:1">Save</button></div><div id="kres" style="margin-top:10px"></div>'),()=>{
     const save=()=>{const v=$("#akey").value.trim();lsSet("kb.apiKey",v);lsSet("kb.model",$("#amodel").value)};
-    const ks=$("#ksave");if(ks)ks.onclick=()=>{save();closeSheet();toast($("#akey")&&$("#akey").value.trim()?"Claude जुड़ गया":"Saved")};
+    const ks=$("#ksave");if(ks)ks.onclick=()=>{save();closeSheet();toast($("#akey")&&$("#akey").value.trim()?"Claude connected":"Saved")};
     const kd=$("#kdel");if(kd)kd.onclick=()=>{lsSet("kb.apiKey","");closeSheet();toast("Key removed")};
     const kt=$("#ktest");if(kt)kt.onclick=async()=>{save();const o=$("#kres");o.innerHTML='<div class="muted small">Checking…</div>';
-      try{const c=await claudeClient();const m=await c.messages.create({model:$("#amodel").value,max_tokens:200,messages:[{role:"user",content:"Reply with just: ठीक है"}]});o.innerHTML='<div class="banner" style="background:var(--good-soft)">Claude जुड़ गया ✓</div>'}catch(e){o.innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(aiErr(e))+'</div>'}}})}
+      try{const c=await claudeClient();const m=await c.messages.create({model:$("#amodel").value,max_tokens:200,messages:[{role:"user",content:"Reply with just: OK"}]});o.innerHTML='<div class="banner" style="background:var(--good-soft)">Claude connected ✓</div>'}catch(e){o.innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(aiErr(e))+'</div>'}}})}
 
 
 /* limits from history: average of the last 3 finished months that have entries */
@@ -917,19 +917,19 @@ function suggestLimits(){const ms=histMonths();if(!ms.length)return {ms,rows:[],
   const rows=cats("expense").map(c=>{const avg=r2((tot[c.id]||0)/ms.length);const rec=recurringForCat(cur,c.id);const base=avg>0?Math.max(0,niceUp(avg*1.1)-rec):0;return {c,avg,rec,base}}).filter(x=>x.avg>0).sort((a,b)=>b.avg-a.avg);
   return {ms,rows,monthly:net>0?niceUp(net/ms.length*1.05):0}}
 function smartLimitSheet(){const S2=suggestLimits();const b=st().budget.cats||{};
-  if(!S2.rows.length){toast("पिछले महीनों का डेटा नहीं मिला");return}
+  if(!S2.rows.length){toast("No data from past months");return}
   const mnames=S2.ms.map(m=>mLabel(m).split(" ")[0]).reverse().join(", ");
-  openSheet('<div class="shead"><h3>पिछले खर्च से लिमिट</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">'+esc(mnames)+' के औसत खर्च पर 10% गुंजाइश जोड़कर लिमिट रखी है. कोई भी रकम बदल सकते हैं. खाली छोड़ेंगे तो उस कैटेगरी की लिमिट हट जाएगी. हर महीने के recurring payments (जैसे subscriptions) अपने आप ऊपर से जुड़ते हैं.</div>'+
-  '<div class="field"><label for="slm">पूरे महीने की लिमिट (औसत खर्च '+inr(Math.round(S2.monthly/1.05))+')</label><input class="inp num" id="slm" inputmode="decimal" value="'+esc(st().budget.monthly||S2.monthly)+'"></div>'+
-  S2.rows.map(x=>'<div class="catrow" style="gap:10px"><div style="min-width:0;flex:1"><div class="catname"><span class="dot" style="background:'+esc(x.c.color)+'"></span><span>'+esc(x.c.name)+'</span></div><div class="muted small num">औसत '+inr(Math.round(x.avg))+'/महीना'+(x.rec?' · recurring '+inr(x.rec)+' अलग से':'')+(b[x.c.id]?' · अभी '+inr(b[x.c.id]):'')+'</div></div><input class="inp num sl" data-c="'+esc(x.c.id)+'" inputmode="decimal" style="width:110px;text-align:right" value="'+esc(b[x.c.id]!=null?b[x.c.id]:(x.base||""))+'"></div>').join("")+
-  '<div class="row" style="margin-top:14px;flex-wrap:nowrap"><button class="btn" id="slsug">सुझाई गई रकम भरें</button><button class="btn primary block" id="slsave" style="flex:1">सब सेव करें</button></div>',()=>{
+  openSheet('<div class="shead"><h3>Limits from past spends</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">'+esc(mnames)+' average spend plus 10% headroom. You can change any amount. Leave one empty to remove that category\'s limit. Monthly recurring payments (like subscriptions) are added on top automatically.</div>'+
+  '<div class="field"><label for="slm">Whole-month limit (average spend '+inr(Math.round(S2.monthly/1.05))+')</label><input class="inp num" id="slm" inputmode="decimal" value="'+esc(st().budget.monthly||S2.monthly)+'"></div>'+
+  S2.rows.map(x=>'<div class="catrow" style="gap:10px"><div style="min-width:0;flex:1"><div class="catname"><span class="dot" style="background:'+esc(x.c.color)+'"></span><span>'+esc(x.c.name)+'</span></div><div class="muted small num">Avg '+inr(Math.round(x.avg))+'/month'+(x.rec?' · recurring '+inr(x.rec)+' extra':'')+(b[x.c.id]?' · now '+inr(b[x.c.id]):'')+'</div></div><input class="inp num sl" data-c="'+esc(x.c.id)+'" inputmode="decimal" style="width:110px;text-align:right" value="'+esc(b[x.c.id]!=null?b[x.c.id]:(x.base||""))+'"></div>').join("")+
+  '<div class="row" style="margin-top:14px;flex-wrap:nowrap"><button class="btn" id="slsug">Fill suggested amounts</button><button class="btn primary block" id="slsave" style="flex:1">Save all</button></div>',()=>{
     $("#slsug").onclick=()=>{document.querySelectorAll(".sl").forEach(i=>{const x=S2.rows.find(r=>r.c.id===i.dataset.c);i.value=x&&x.base?x.base:""});$("#slm").value=S2.monthly||""};
     $("#slsave").onclick=()=>{const num=v=>r2(parseFloat(String(v).replace(/[,₹\s]/g,"")));const ml=num($("#slm").value);
-      saveSettings(s=>{s.budget.cats=s.budget.cats||{};document.querySelectorAll(".sl").forEach(i=>{const v=num(i.value);if(v>0)s.budget.cats[i.dataset.c]=v;else delete s.budget.cats[i.dataset.c]});s.budget.monthly=ml>0?ml:null});closeSheet();toast("लिमिट सेव हो गईं")}})}
+      saveSettings(s=>{s.budget.cats=s.budget.cats||{};document.querySelectorAll(".sl").forEach(i=>{const v=num(i.value);if(v>0)s.budget.cats[i.dataset.c]=v;else delete s.budget.cats[i.dataset.c]});s.budget.monthly=ml>0?ml:null});closeSheet();toast("Limits saved")}})}
 function autoLimitsOnce(){if(lsGet("kb.autoLim",false))return;const b=st().budget.cats||{};if(Object.keys(b).some(k=>+b[k]>0)){lsSet("kb.autoLim",true);return}
   const S2=suggestLimits();if(!S2.rows.length)return;lsSet("kb.autoLim",true);
   saveSettings(s=>{s.budget.cats=s.budget.cats||{};for(const x of S2.rows)if(x.base>0)s.budget.cats[x.c.id]=x.base;if(!s.budget.monthly&&S2.monthly)s.budget.monthly=S2.monthly});
-  toast("पिछले "+S2.ms.length+" महीनों के खर्च से कैटेगरी लिमिट बन गईं. Budget में बदल सकते हैं.")}
+  toast("Category limits set from the last "+S2.ms.length+" months of spending. You can change them in Budget.")}
 /* budget sheets */
 function limitSheet(){openSheet('<div class="shead"><h3>Monthly spending limit</h3>'+closeBtn+'</div><div class="amt-wrap"><input class="amt-inp num" id="lim" inputmode="decimal" value="'+esc(st().budget.monthly||"")+'" placeholder="0"></div><div class="hint">Applies to every month. Leave empty to remove.</div><button class="btn primary block" id="lsave">Save limit</button>',()=>{
   $("#lsave").onclick=()=>{const v=r2(parseFloat(String($("#lim").value).replace(/[,₹\s]/g,"")));saveSettings(s=>{s.budget.monthly=v>0?v:null});closeSheet();toast(v>0?"Limit set to "+inr(v):"Limit removed")}})}
@@ -968,7 +968,7 @@ function recEditSheet(id){
     let c=r.cat;sh.addEventListener("click",e=>{const b=e.target.closest("[data-cat]");if(b){c=b.dataset.cat;sh.querySelectorAll("[data-cat]").forEach(x=>x.classList.toggle("on",x===b))}});
     $("#rf").onsubmit=e=>{e.preventDefault();const a=r2(parseFloat(String($("#ra").value).replace(/[,₹\s]/g,"")));if(!(a>0)){toast("Enter an amount");return}
       const nr=Object.assign({},r,{name:$("#rn").value.trim(),amount:a,freq:$("#rq").value,day:Math.min(31,Math.max(1,+$("#rd").value||1)),month:+$("#rmo").value,cat:c,pm:$("#rp").value,start:$("#rs").value||todayStr(),end:$("#re").value||"",active:$("#ract").checked});
-      const lt=nr._tx;delete nr._tx;saveSettings(s=>{s.recurring=s.recurring||{};s.recurring[nr.id]=nr});if(lt){const tx=txList().find(x=>x.id===lt);if(tx)writeTxs([Object.assign({},tx,{recId:nr.id})])}toast(isNew?"Recurring बन गया · हर बार Due this month में दिखेगा":"Saved");recurringSheet()};
+      const lt=nr._tx;delete nr._tx;saveSettings(s=>{s.recurring=s.recurring||{};s.recurring[nr.id]=nr});if(lt){const tx=txList().find(x=>x.id===lt);if(tx)writeTxs([Object.assign({},tx,{recId:nr.id})])}toast(isNew?"Recurring payment created · it will show in Due this month":"Saved");recurringSheet()};
     const del=$("#rdel");if(del)del.onclick=()=>{saveSettings(s=>{if(s.recurring[r.id])s.recurring[r.id].removed=true});toast("Recurring payment removed","Undo",()=>saveSettings(s=>{if(s.recurring[r.id])delete s.recurring[r.id].removed}));recurringSheet()}})}
 function markPaid(rid,date){const r=(st().recurring||{})[rid];if(!r)return;const t=todayStr();const d=date<=t?(monthOf(date)===monthOf(t)&&date<t?t:date):t;
   const tx={id:uid(),type:r.type||"expense",amount:+r.amount,desc:r.name,cat:r.cat,pm:r.pm||"",date:monthOf(date)===monthOf(t)?t:date,status:"posted",notes:"",tags:[],source:"Recurring",recId:rid,createdAt:Date.now()};
@@ -1124,7 +1124,7 @@ async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())ret
       if(Array.isArray(data.renames)&&data.renames.length)await saveSettings(st2=>{const cur=st2.renames||[];for(const r of data.renames){const i=cur.findIndex(x=>x.match===r.match);if(i>=0)cur[i]=r;else cur.push(r)}st2.renames=cur});
       done.add(f.id);lsSet("kb.inboxDone",[...done].slice(-200));
       try{await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})})}catch(e){}}
-    if(added)toast("Drive से "+added+" बदलाव हुए");return added}
+    if(added)toast(added+" changes from Drive");return added}
   finally{_inBusy=false}}
 /* called after every change and on app open; never shows anything unless it fails twice */
 function markDirty(){lsSet("kb.dirty",(lsGet("kb.dirty",0)||0)+1)}
@@ -1134,25 +1134,25 @@ function autoBackupSoon(delay){if(!window.__PWA||!driveDue())return;clearTimeout
 /* on any tap: if a backup is due and the Google pass has expired, renew it (Google's window flashes and closes) */
 document.addEventListener("click",()=>{if(!window.__PWA||!driveDue()||GD.token()||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gTry",Date.now());driveBackupNow(true).then(()=>render()).catch(()=>{})},true);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&GD.token()&&driveDue())driveBackupNow(false).catch(()=>{})});
-async function driveRestore(){await getToken(true);const folder=await driveFolder();const f=await driveFind(folder,GD.mainName)||await driveFind(await driveRoot(),GD.mainName);if(!f)throw new Error("Drive में अभी कोई बैकअप नहीं मिला.");const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();return restoreData(data)}
+async function driveRestore(){await getToken(true);const folder=await driveFolder();const f=await driveFind(folder,GD.mainName)||await driveFind(await driveRoot(),GD.mainName);if(!f)throw new Error("No backup found in Drive yet.");const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();return restoreData(data)}
 function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=lsGet("kb.gErr","");
-  const when=last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"अभी नहीं";
+  const when=last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"Not yet";
   openSheet('<div class="shead"><h3>Google Drive backup</h3>'+closeBtn+'</div>'+
-  (on?'<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> हर बदलाव के बाद आपका डेटा अपने आप Google Drive के <b>My Applications › Kharcha book App › Backup</b> फ़ोल्डर में "Kharcha Book backup.json" में सेव होता है, और हर महीने की एक अलग कॉपी भी. आखिरी बैकअप: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">पिछली बार दिक्कत आई: '+esc(err)+'</div>':"")+
+  (on?'<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>On.</b> After every change your data is saved on its own to "Kharcha Book backup.json" in the Google Drive folder <b>My Applications › Kharcha book App › Backup</b>, plus a separate copy for each month. Last backup: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">Last time there was a problem: '+esc(err)+'</div>':"")+
     '<div class="row"><button class="btn primary" id="gnow">Back up now</button><button class="btn" id="grest">Restore from Drive</button><button class="btn ghost" id="goff">Turn off</button></div><div id="gres" style="margin-top:10px"></div>'+gmailBlock():
-  '<div class="muted small" style="margin-bottom:12px">एक बार जोड़ने के बाद बैकअप अपने आप होता रहेगा. Google पहली बार पूछेगा कि Kharcha Book आपकी Drive में फ़ाइल रख सकता है, Allow दबाएँ. ("Google hasn\'t verified this app" दिखे तो <b>Advanced → Go to Kharcha Book</b> दबाएँ. यह आपका अपना ऐप है.)</div>'+
+  '<div class="muted small" style="margin-bottom:12px">Once connected, backups happen on their own. The first time, Google asks whether Kharcha Book may keep files in your Drive: tap Allow. (If you see "Google hasn\'t verified this app", tap <b>Advanced → Go to Kharcha Book</b>. It is your own app.)</div>'+
     '<div class="field"><label for="gcid">Google Client ID</label><input class="inp" id="gcid" autocomplete="off" placeholder="1234…apps.googleusercontent.com" value="'+esc(GD.clientId())+'"></div><button class="btn primary block" id="gcon">Connect Google Drive</button><div id="gres" style="margin-top:10px"></div>'),()=>{
     const out=t=>{const o=$("#gres");if(o)o.innerHTML=t};
-    const con=$("#gcon");if(con)con.onclick=()=>{const v=$("#gcid").value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){out('<div class="banner" style="background:var(--bad-soft)">Client ID "…apps.googleusercontent.com" पर खत्म होनी चाहिए.</div>');return}
-      if(v!==lsGet("kb.gclient","")){_tc=null;lsSet("kb.gclient",v)}out('<div class="muted small">Google खुल रहा है…</div>');
+    const con=$("#gcon");if(con)con.onclick=()=>{const v=$("#gcid").value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){out('<div class="banner" style="background:var(--bad-soft)">Client ID must end with "…apps.googleusercontent.com".</div>');return}
+      if(v!==lsGet("kb.gclient","")){_tc=null;lsSet("kb.gclient",v)}out('<div class="muted small">Opening Google…</div>');
       const go=()=>new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"consent"})});
-      (window.google&&google.accounts?go():loadGis().then(()=>{out('<div class="muted small">तैयार. Connect दोबारा दबाएँ.</div>');return null}))
-        .then(tok=>{if(!tok)return;lsSet("kb.gon",true);lsSet("kb.gStamp",-1);out('<div class="muted small">बैकअप हो रहा है…</div>');return driveBackupNow(false).then(()=>{closeSheet();render();toast("Google Drive जुड़ गया. पहला बैकअप हो गया.")})})
+      (window.google&&google.accounts?go():loadGis().then(()=>{out('<div class="muted small">Ready. Tap Connect again.</div>');return null}))
+        .then(tok=>{if(!tok)return;lsSet("kb.gon",true);lsSet("kb.gStamp",-1);out('<div class="muted small">Backing up…</div>');return driveBackupNow(false).then(()=>{closeSheet();render();toast("Google Drive connected. First backup done.")})})
         .catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
-    const gn=$("#gnow");if(gn)gn.onclick=()=>{out('<div class="muted small">बैकअप हो रहा है…</div>');lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>{closeSheet();render();toast("Drive में बैकअप हो गया")}).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>'))};
-    const gr=$("#grest");if(gr)gr.onclick=()=>{out('<div class="muted small">Drive से ला रहा हूँ…</div>');driveRestore().then(n=>out('<div class="banner" style="background:var(--good-soft)">'+n+' entries वापस आईं.</div>')).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
+    const gn=$("#gnow");if(gn)gn.onclick=()=>{out('<div class="muted small">Backing up…</div>');lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>{closeSheet();render();toast("Backed up to Drive")}).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>'))};
+    const gr=$("#grest");if(gr)gr.onclick=()=>{out('<div class="muted small">Getting data from Drive…</div>');driveRestore().then(n=>out('<div class="banner" style="background:var(--good-soft)">'+n+' entries restored.</div>')).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
     wireGmail();
-    const go_=$("#goff");if(go_)go_.onclick=()=>{lsSet("kb.gon",false);lsSet("kb.gtok",null);closeSheet();render();toast("Drive backup बंद")};
+    const go_=$("#goff");if(go_)go_.onclick=()=>{lsSet("kb.gon",false);lsSet("kb.gtok",null);closeSheet();render();toast("Drive backup off")};
   })}
 
 /* ---------- Gmail: add bank / card / UPI alert emails automatically (installed app only) ---------- */
@@ -1183,7 +1183,7 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   let fxNote="";const clean=LIMIT_RE.test(core)?core.split(/(?<=\.)\s+/).filter(x=>!LIMIT_RE.test(x)).join(" "):core;
   const p=parseText("Txn: "+clean);
   if(fx&&!/(?:rs\.?|inr|₹)\s*[\d,]/i.test(clean)){const cur=(isNaN(parseFloat(fx[1]))?fx[1]:fx[2]).toLowerCase(),v=parseFloat((isNaN(parseFloat(fx[1]))?fx[2]:fx[1]).replace(/,/g,""));
-    p.amount=r2(v*(FX[cur]||92.6));fxNote="विदेशी करंसी: "+cur.toUpperCase()+" "+v+". रुपये में रकम अंदाज़न है, card bill आने पर ठीक कर लें."}
+    p.amount=r2(v*(FX[cur]||92.6));fxNote="Foreign currency: "+cur.toUpperCase()+" "+v+". The rupee amount is an estimate; correct it when the card bill comes."}
   if(!p.amount||p.amount<=0)return null;
   /* credit-card bill payments: the spends were already counted card by card, so a bill payment is only a transfer (never counted as spending) */
   if(/thank you for (?:your )?payment|payment (?:of [^.]{0,40})?(?:has been |is )?received|received (?:a |your )?payment|credited to your [^.]{0,30}credit card/i.test(all)&&/card/i.test(all))return null;
@@ -1220,7 +1220,7 @@ function stmtCheck(sm){const id="stmt-"+sm.bank.replace(/\W/g,"")+"-"+sm.date;if
   const pmc={};list.forEach(t=>pmc[t.pm]=(pmc[t.pm]||0)+1);const pm=Object.keys(pmc).sort((a,b)=>pmc[b]-pmc[a])[0]||(sm.bank.toUpperCase()+" credit card");
   const B=sm.bank.toUpperCase();
   return {dues,tx:{id,date:sm.date,type:"expense",amount:diff,desc:B+" card statement difference"+(sm.last4?" · XX"+sm.last4:""),cat:"other",pm,source:"Statement",status:"posted",tags:["statement"],createdAt:Date.now(),
-    notes:"Statement "+dShort(sm.date)+": total due "+inr(sm.total)+". ऐप में इस कार्ड के "+dShort(addDaysStr(prev,1))+" से "+dShort(sm.date)+" तक के खर्च "+inr(app)+". फ़र्क "+inr(diff)+" (EMI, fee, interest, GST या छूटा हुआ खर्च हो सकता है). सही category चुन लें."}}}
+    notes:"Statement "+dShort(sm.date)+": total due "+inr(sm.total)+". App spends on this card from "+dShort(addDaysStr(prev,1))+" to "+dShort(sm.date)+": "+inr(app)+". Difference "+inr(diff)+" (could be EMI, fee, interest, GST or a missed spend). Pick the right category."}}}
 function addDaysStr(d,n){return addDays(d,n)}
 /* ---------- password PDF statements (read on the phone; passwords never leave it) ---------- */
 let _pdfjs=null;
@@ -1259,21 +1259,21 @@ function stmtReconcile(bank,last4,ps,fallbackDate){const date=ps.date||fallbackD
     if(it.credit){if(/payment|thank|cred\b|autopay|neft|imps|upi/i.test(it.desc))continue;
       const m=app.find(t=>!used.has(t.id)&&t.type==="refund"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
       if(/surcharge|cashback|reversal/i.test(it.desc)&&app.some(t=>t.type==="refund"&&Math.abs(t.amount-it.amount)<1&&near(t.date,it.date,6)))continue;
-      add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100)+"-r",date:it.date,type:"refund",amount:it.amount,desc:it.desc||"Card refund",cat:guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+" से",tags:["statement"],createdAt:Date.now()});continue}
+      add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100)+"-r",date:it.date,type:"refund",amount:it.amount,desc:it.desc||"Card refund",cat:guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"From card statement "+dShort(date),tags:["statement"],createdAt:Date.now()});continue}
     let m=app.find(t=>!used.has(t.id)&&t.type==="expense"&&t.status!=="review"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
     /* foreign-currency estimates waiting in review get the exact rupee amount */
-    m=app.find(t=>!used.has(t.id)&&t.status==="review"&&t.type==="expense"&&Math.abs(t.amount-it.amount)<=Math.max(30,it.amount*0.06)&&near(t.date,it.date,4));if(m){used.add(m.id);fix.push(Object.assign({},m,{amount:it.amount,status:"posted",notes:(m.notes?m.notes+" ":"")+"Statement से सही रकम: "+inr(it.amount)+"."}));continue}
+    m=app.find(t=>!used.has(t.id)&&t.status==="review"&&t.type==="expense"&&Math.abs(t.amount-it.amount)<=Math.max(30,it.amount*0.06)&&near(t.date,it.date,4));if(m){used.add(m.id);fix.push(Object.assign({},m,{amount:it.amount,status:"posted",notes:(m.notes?m.notes+" ":"")+"Exact amount from statement: "+inr(it.amount)+"."}));continue}
     const rec=schedFor(monthOf(it.date)).concat(schedFor(monthOf(date))).find(x=>(x.status==="due"||x.status==="late")&&Math.abs(+x.r.amount-it.amount)<1&&/card/i.test(x.r.pm||"")&&norm(x.r.pm||"").includes(bank)&&!dues.includes(x));if(rec){dues.push(rec);continue}
     const fee=/\b(gst|igst|cgst|sgst|fee|charge|interest|finance|late|overlimit|markup|surcharge)\b/i.test(it.desc);
-    add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100),date:it.date,type:"expense",amount:it.amount,desc:it.desc||"Card charge",cat:fee?"other":guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+" में था, ऐप में नहीं"+(fee?" (bank charge/GST)":"")+".",tags:["statement"],createdAt:Date.now()})}
+    add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100),date:it.date,type:"expense",amount:it.amount,desc:it.desc||"Card charge",cat:fee?"other":guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+": in statement, missing in app"+(fee?" (bank charge/GST)":"")+".",tags:["statement"],createdAt:Date.now()})}
   const have=new Set(allTx().map(t=>t.id));return {add:add.filter(t=>!have.has(t.id)),fix,dues}}
 function pdfPwSheet(){const m=lsGet("kb.pdfPw",{})||{};const need=lsGet("kb.stNeedPw",{})||{};const banks=[...new Set(["icici","sbi"].concat(Object.keys(m),Object.keys(need)))];
-  openSheet('<div class="shead"><h3>Statement PDF passwords</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Password सिर्फ़ इसी फ़ोन में रहता है, कहीं भेजा नहीं जाता. ऐप Gmail से कार्ड statement की PDF खोलकर हर लाइन मिलाता है. जो खर्चा ऐप में नहीं है वह अपनी category के साथ जुड़ जाता है.</div>'+
-  banks.map(b=>'<div class="field"><label for="pw-'+esc(b)+'">'+esc(b.toUpperCase())+' card'+(need[b]==="wrong"?' <span class="badge b-rev">password गलत?</span>':need[b]?' <span class="badge b-rev">password चाहिए</span>':'')+'</label><input class="inp pw" type="password" autocomplete="off" data-b="'+esc(b)+'" id="pw-'+esc(b)+'" value="'+esc(m[b]||"")+'"></div>').join("")+
-  '<div class="field"><label for="pwnb">दूसरा बैंक जोड़ें (जैसे hdfc, axis)</label><input class="inp" id="pwnb" autocomplete="off"></div><button class="btn primary block" id="pwsave">Save और statements फिर से देखें</button><div id="pwres" style="margin-top:10px"></div>',()=>{
+  openSheet('<div class="shead"><h3>Statement PDF passwords</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Passwords stay only on this phone and are never sent anywhere. The app opens card statement PDFs from Gmail and matches every line. Any spend missing in the app is added with its category.</div>'+
+  banks.map(b=>'<div class="field"><label for="pw-'+esc(b)+'">'+esc(b.toUpperCase())+' card'+(need[b]==="wrong"?' <span class="badge b-rev">wrong password?</span>':need[b]?' <span class="badge b-rev">password needed</span>':'')+'</label><input class="inp pw" type="password" autocomplete="off" data-b="'+esc(b)+'" id="pw-'+esc(b)+'" value="'+esc(m[b]||"")+'"></div>').join("")+
+  '<div class="field"><label for="pwnb">Add another bank (like hdfc, axis)</label><input class="inp" id="pwnb" autocomplete="off"></div><button class="btn primary block" id="pwsave">Save and check statements again</button><div id="pwres" style="margin-top:10px"></div>',()=>{
     $("#pwsave").onclick=()=>{const o={};const nd=lsGet("kb.stNeedPw",{})||{};document.querySelectorAll(".pw").forEach(i=>{if(i.value){o[i.dataset.b]=i.value;delete nd[i.dataset.b]}});lsSet("kb.stNeedPw",nd);const nb=$("#pwnb").value.trim().toLowerCase();lsSet("kb.pdfPw",o);
       if(nb){closeSheet();const mm=lsGet("kb.pdfPw",{});mm[nb]=mm[nb]||"";lsSet("kb.pdfPw",mm);pdfPwSheet();return}
-      lsSet("kb.stLast",0);$("#pwres").innerHTML='<div class="muted small">Statements देख रहा हूँ…</div>';getToken(true).then(()=>stmtScan()).then(n=>{closeSheet();render();toast(n?"Statement से "+n+" बदलाव":"Statements देखे, सब मिल गया")}).catch(e=>{$("#pwres").innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>'})}})}
+      lsSet("kb.stLast",0);$("#pwres").innerHTML='<div class="muted small">Checking statements…</div>';getToken(true).then(()=>stmtScan()).then(n=>{closeSheet();render();toast(n?n+" changes from statements":"Statements checked, everything matches")}).catch(e=>{$("#pwres").innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>'})}})}
 
 async function stmtScan(){const after=Math.floor((lsGet("kb.stLast",0)?lsGet("kb.stLast",0)-3*864e5:Date.now()-40*864e5)/1000);
   const seen=new Set(lsGet("kb.stSeen",[])||[]);const r=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=30&q="+encodeURIComponent('subject:statement (card OR "credit card") after:'+after))).json();
@@ -1287,7 +1287,7 @@ async function stmtScan(){const after=Math.floor((lsGet("kb.stLast",0)?lsGet("kb
           if(pl&&pl.lines){const n=lsGet("kb.stNeedPw",{})||{};delete n[bank];lsSet("kb.stNeedPw",n);const ps=stmtFromPdf(pl.lines,bank);
             if(ps.items.length){const fd=ps.date||anyDate(H.subject||"")||todayStr();const r=stmtReconcile(bank,"",ps,fd);r.dues.forEach(x=>markPaid(x.r.id,x.date));if(r.fix.length)await writeTxs(r.fix);add.push(...r.add);done=true}}}}
       if(!done&&sm){const c=stmtCheck(sm);if(c){(c.dues||[]).forEach(x=>markPaid(x.r.id,x.date));if(c.tx)add.push(c.tx)}}}catch(e){if(e.message==="need_tap")throw e}seen.add(m.id)}
-  if(add.length){await writeTxs(add);toast("Card statement से "+add.length+" छूटे खर्चे जुड़े")}
+  if(add.length){await writeTxs(add);toast(add.length+" missed spends added from card statement")}
   lsSet("kb.stSeen",[...seen].slice(-500));lsSet("kb.stLast",Date.now());return add.length}
 async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true;
   try{await getToken(interactive);
@@ -1309,9 +1309,9 @@ async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true
     if(add.length)await writeTxs(add);
     try{await stmtScan()}catch(e){if(e.message==="need_tap")throw e}
     lsSet("kb.gmSeen",[...seen].slice(-3000));lsSet("kb.gmLast",Date.now());lsSet("kb.gmErr","");
-    if(add.length)toast(add.length+(add.length>1?" खर्चे":" खर्चा")+" Gmail से जुड़े"+(add.some(t=>t.status==="review")?" (कुछ review में)":""));
+    if(add.length)toast(add.length+(add.length>1?" spends":" spend")+" added from Gmail"+(add.some(t=>t.status==="review")?" (some in review)":""));
     return add.length}
-  catch(e){if(e.message!=="need_tap")lsSet("kb.gmErr",/insufficient|scope|permission/i.test(e.message)?"Gmail पढ़ने की अनुमति नहीं मिली. Gmail वाला बटन फिर से दबाकर Allow करें.":e.message);throw e}
+  catch(e){if(e.message!=="need_tap")lsSet("kb.gmErr",/insufficient|scope|permission/i.test(e.message)?"No permission to read Gmail. Tap the Gmail button again and tap Allow.":e.message);throw e}
   finally{_gmBusy=false}}
 function gmailDue(){return GM.on()&&Date.now()-lsGet("kb.gmLast",0)>30*60000}
 function gmailSoon(){driveInbox().catch(()=>{});if(window.__PWA&&gmailDue()&&GD.token())gmailScan(false).catch(()=>{})}
@@ -1321,20 +1321,20 @@ document.addEventListener("click",()=>{if(!window.__PWA||!gmailDue()||GD.token()
 
 
 function gmailBlock(){const on=GM.on(),last=lsGet("kb.gmLast",0),err=lsGet("kb.gmErr","");const n=txList().filter(t=>t.source==="Gmail").length;
-  return '<h3 style="margin:22px 0 8px">Gmail से खर्चे अपने आप</h3>'+(on?
-    '<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> ऐप खुलते ही (और खुला रहे तो हर आधे घंटे) आपके Gmail में बैंक, कार्ड और UPI के नए alert ईमेल देखे जाते हैं और खर्चे अपने आप जुड़ जाते हैं. आखिरी जाँच: '+esc(last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"अभी नहीं")+' · अब तक '+n+' entries.</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">'+esc(err)+'</div>':"")+
-    (Object.keys(lsGet("kb.stNeedPw",{})||{}).length?'<div class="banner" style="background:var(--warn-soft);margin-bottom:12px"><span>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement की PDF पर password है. नीचे "Statement passwords" में डालें.</span></div>':"")+
-    '<div class="row"><button class="btn primary" id="gmnow">अभी जाँचें</button><button class="btn" id="gmpw">Statement passwords</button><button class="btn ghost" id="gmoff">बंद करें</button></div>':
-    '<div class="muted small" style="margin-bottom:10px">बैंक, क्रेडिट कार्ड और UPI ऐप जो "debited / spent" वाले ईमेल भेजते हैं, उन्हें पढ़कर खर्चे अपने आप जोड़ देगा. ऐप सिर्फ़ पढ़ता है, कोई ईमेल भेजता या मिटाता नहीं. जो खर्चा आप पहले से लिख चुके हैं, वह दोबारा गिना नहीं जाता, "review" में दिखता है.</div><button class="btn primary block" id="gmon">Gmail से खर्चे जोड़ना चालू करें</button>')+'<div id="gmres" style="margin-top:10px"></div>'}
-function wireGmail(){const out=t=>{const o=$("#gmres");if(o)o.innerHTML=t};const bad=e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>');
-  const done=n=>{closeSheet();render();toast(n?n+" entries Gmail से जुड़ीं":"Gmail देखा, कोई नया खर्चा नहीं मिला")};
-  const on=$("#gmon");if(on)on.onclick=()=>{lsSet("kb.gmon",true);_tc=null;lsSet("kb.gtok",null);out('<div class="muted small">Google खुल रहा है… Gmail वाले box पर भी ✓ लगाकर Continue दबाएँ.</div>');
+  return '<h3 style="margin:22px 0 8px">Spends from Gmail, automatically</h3>'+(on?
+    '<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>On.</b> When the app opens (and every half hour while it is open) your Gmail is checked for new bank, card and UPI alert emails, and spends are added on their own. Last check: '+esc(last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"Not yet")+' · '+n+' entries so far.</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">'+esc(err)+'</div>':"")+
+    (Object.keys(lsGet("kb.stNeedPw",{})||{}).length?'<div class="banner" style="background:var(--warn-soft);margin-bottom:12px"><span>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement PDF is password protected. Enter it in "Statement passwords" below.</span></div>':"")+
+    '<div class="row"><button class="btn primary" id="gmnow">Check now</button><button class="btn" id="gmpw">Statement passwords</button><button class="btn ghost" id="gmoff">Turn off</button></div>':
+    '<div class="muted small" style="margin-bottom:10px">Reads the "debited / spent" emails that banks, credit cards and UPI apps send, and adds the spends on its own. The app only reads; it never sends or deletes email. A spend you already entered is not counted twice; it shows in "review".</div><button class="btn primary block" id="gmon">Turn on spends from Gmail</button>')+'<div id="gmres" style="margin-top:10px"></div>'}
+function wireGmail(){const out=t=>{const o=$("#gmres");if(o)o.innerHTML=t};const bad=e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>');
+  const done=n=>{closeSheet();render();toast(n?n+" entries added from Gmail":"Gmail checked, no new spends")};
+  const on=$("#gmon");if(on)on.onclick=()=>{lsSet("kb.gmon",true);_tc=null;lsSet("kb.gtok",null);out('<div class="muted small">Opening Google… also tick the Gmail box, then tap Continue.</div>');
     new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"consent"})})
-      .then(tok=>{if(!String((lsGet("kb.gtok",{})||{}).sc||"").includes("gmail.readonly")){lsSet("kb.gmon",false);_tc=null;throw new Error("Gmail वाले box पर ✓ नहीं लगा था. फिर से दबाएँ और Gmail पढ़ने की अनुमति दें.")}
-        out('<div class="muted small">पिछले 7 दिन के बैंक ईमेल देख रहा हूँ…</div>');lsSet("kb.gmLast",0);return gmailScan(false)}).then(done).catch(e=>{if(!lsGet("kb.gmLast",0)&&/box/.test(e.message))lsSet("kb.gmon",false);bad(e)})};
-  const nw=$("#gmnow");if(nw)nw.onclick=()=>{out('<div class="muted small">Gmail देख रहा हूँ…</div>');gmailScan(true).then(done).catch(bad)};
+      .then(tok=>{if(!String((lsGet("kb.gtok",{})||{}).sc||"").includes("gmail.readonly")){lsSet("kb.gmon",false);_tc=null;throw new Error("The Gmail box was not ticked. Tap again and allow reading Gmail.")}
+        out('<div class="muted small">Checking bank emails from the last 7 days…</div>');lsSet("kb.gmLast",0);return gmailScan(false)}).then(done).catch(e=>{if(!lsGet("kb.gmLast",0)&&/box/.test(e.message))lsSet("kb.gmon",false);bad(e)})};
+  const nw=$("#gmnow");if(nw)nw.onclick=()=>{out('<div class="muted small">Checking Gmail…</div>');gmailScan(true).then(done).catch(bad)};
   const pw=$("#gmpw");if(pw)pw.onclick=()=>{closeSheet();pdfPwSheet()};
-  const of=$("#gmoff");if(of)of.onclick=()=>{lsSet("kb.gmon",false);_tc=null;lsSet("kb.gtok",null);closeSheet();render();toast("Gmail से खर्चे जोड़ना बंद")}}
+  const of=$("#gmoff");if(of)of.onclick=()=>{lsSet("kb.gmon",false);_tc=null;lsSet("kb.gtok",null);closeSheet();render();toast("Spends from Gmail turned off")}}
 
 /* ---------------- events ---------------- */
 document.addEventListener("click",e=>{
@@ -1373,7 +1373,7 @@ document.addEventListener("click",e=>{
     case "setlimit":limitSheet();break;
     case "smartlim":smartLimitSheet();break;
     case "pdfpw":pdfPwSheet();break;
-    case "gsync":lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>driveInbox()).then(()=>{render();toast("Sync हो गया")}).catch(e=>toast(e.message==="need_tap"?"Google से अनुमति नहीं मिली, फिर दबाएँ":e.message));break;
+    case "gsync":lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>driveInbox()).then(()=>{render();toast("Synced")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission, tap again":e.message));break;
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
