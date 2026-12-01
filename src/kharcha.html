@@ -583,6 +583,7 @@ function viewHome(){
   if(S.mode==="local"&&!window.__PWA)h+='<div class="banner"><span>Saving on this device only. Open the app while signed in to Claude to keep your data safe in your account.</span></div>';
   if(window.__PWA){const n=txList().length;const lb=lsGet("kb.lastBackup",0);
     if(!n)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Bring in your old entries: pick the Excel file from My Expenses (it is in your Google Drive) or a Kharcha Book backup.</span><button class="btn sm primary" data-act="import">Import</button></div>';
+    else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> की PDF पर password है. एक बार डाल दें, फिर हर महीने अपने आप मिलान होगा.</span><button class="btn sm primary" data-act="pdfpw">Password डालें</button></div>';
     else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Google Drive auto-backup is off.</b> Your data lives only on this phone. Turn it on once and backups happen on their own.</span><button class="btn sm primary" data-act="drive">Set up</button></div>';
     else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
   h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div></div>'+monthBar();
@@ -1218,11 +1219,65 @@ function stmtCheck(sm){const id="stmt-"+sm.bank.replace(/\W/g,"")+"-"+sm.date;if
   return {dues,tx:{id,date:sm.date,type:"expense",amount:diff,desc:B+" card statement difference"+(sm.last4?" · XX"+sm.last4:""),cat:"other",pm,source:"Statement",status:"posted",tags:["statement"],createdAt:Date.now(),
     notes:"Statement "+dShort(sm.date)+": total due "+inr(sm.total)+". ऐप में इस कार्ड के "+dShort(addDaysStr(prev,1))+" से "+dShort(sm.date)+" तक के खर्च "+inr(app)+". फ़र्क "+inr(diff)+" (EMI, fee, interest, GST या छूटा हुआ खर्च हो सकता है). सही category चुन लें."}}}
 function addDaysStr(d,n){return addDays(d,n)}
+/* ---------- password PDF statements (read on the phone; passwords never leave it) ---------- */
+let _pdfjs=null;
+async function pdfLib(){if(!_pdfjs){_pdfjs=await import("./pdf.min.mjs");_pdfjs.GlobalWorkerOptions.workerSrc="./pdf.worker.min.mjs"}return _pdfjs}
+function pdfPws(bank){const m=lsGet("kb.pdfPw",{})||{};const out=[];if(m[bank])out.push(m[bank]);for(const k in m)if(m[k]&&!out.includes(m[k]))out.push(m[k]);return out}
+/* returns {lines:[...]} or {needPw:true} */
+async function pdfLines(bytes,bank){const lib=await pdfLib();const tries=[""].concat(pdfPws(bank));let doc=null,needPw=false;
+  for(const pw of tries){try{doc=await lib.getDocument({data:bytes.slice(0),password:pw,isEvalSupported:false}).promise;break}catch(e){if(e&&e.name==="PasswordException"){needPw=true;continue}throw e}}
+  if(!doc)return {needPw};const lines=[];
+  for(let p=1;p<=Math.min(doc.numPages,12);p++){const tc=await (await doc.getPage(p)).getTextContent();const rows={};
+    for(const it of tc.items){if(!it.str||!it.str.trim())continue;const y=Math.round(it.transform[5]/3);(rows[y]=rows[y]||[]).push({x:it.transform[4],s:it.str})}
+    Object.keys(rows).map(Number).sort((a,b)=>b-a).forEach(y=>lines.push(rows[y].sort((a,b)=>a.x-b.x).map(i=>i.s).join(" ").replace(/\s+/g," ").trim()))}
+  return {lines}}
+const DATE_RE=/^(\d{1,2}[\/\-.](?:\d{1,2}|[A-Za-z]{3})[\/\-.]\d{2,4}|\d{1,2} [A-Za-z]{3,9},? \d{2,4})\s+/;
+function stmtFromPdf(lines,bank){const text=lines.join("\n");
+  const tm=text.match(/total (?:amount )?due[^\d\n]{0,30}([\d,]+\.\d{2})/i)||text.match(/(?:total dues|total outstanding|amount payable|closing balance)[^\d\n]{0,30}([\d,]+\.\d{2})/i);
+  const dm=text.match(/statement date[^\w\n]{0,4}([^\n]{6,22})/i)||text.match(/statement period[^\n]{0,40}?\bto\s+([^\n]{6,20})/i);
+  const items=[];for(const l of lines){const m=l.match(DATE_RE);if(!m)continue;const am=l.match(/([\d,]+\.\d{2})\s*(cr|c|dr|d)?\s*$/i);if(!am)continue;
+    const date=anyDate(m[1]);if(!date)continue;let desc=l.slice(m[0].length,am.index).replace(/\b\d{6,}\b/g,"").replace(/\s+/g," ").trim();desc=desc.replace(/\b(?:[\d,]+\.\d{2})\b.*$/,"").trim();
+    items.push({date,desc,amount:r2(parseFloat(am[1].replace(/,/g,""))),credit:/^c/i.test(am[2]||"")})}
+  return {total:tm?r2(parseFloat(tm[1].replace(/,/g,""))):0,date:dm?anyDate(dm[1]):"",items}}
+async function mailPdf(msg){const parts=[];(function walk(x){if(!x)return;if(/\.pdf$/i.test(x.filename||"")&&x.body&&x.body.attachmentId)parts.push(x);(x.parts||[]).forEach(walk)})(msg.payload);
+  if(!parts.length)return null;const a=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+msg.id+"/attachments/"+parts[0].body.attachmentId)).json();
+  const bin=atob(String(a.data||"").replace(/-/g,"+").replace(/_/g,"/"));const by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return by}
+/* line-by-line check: statement lines missing from the app are added with their own category; payments are skipped */
+function stmtReconcile(bank,last4,ps,fallbackDate){const date=ps.date||fallbackDate;const prev=addMonths(monthOf(date),-1)+"-"+date.slice(8);
+  const used=new Set(),add=[],fix=[],dues=[];const app=cardTx(bank,addDays(prev,-4),addDays(date,2)).concat(txList().filter(t=>t.status==="review"&&/card/i.test(t.pm||"")&&norm(t.pm||"").includes(bank)));
+  const pmc={};app.forEach(t=>pmc[t.pm]=(pmc[t.pm]||0)+1);const pm=Object.keys(pmc).sort((a,b)=>pmc[b]-pmc[a])[0]||(bank.toUpperCase()+" credit card");
+  const near=(a,b,d)=>Math.abs(new Date(a)-new Date(b))<=d*864e5;
+  for(const it of ps.items){if(it.credit){if(/payment|thank|cred\b|autopay|neft|imps|upi/i.test(it.desc))continue;
+      const m=app.find(t=>!used.has(t.id)&&t.type==="refund"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
+      add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100)+"-r",date:it.date,type:"refund",amount:it.amount,desc:it.desc||"Card refund",cat:guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+" से",tags:["statement"],createdAt:Date.now()});continue}
+    let m=app.find(t=>!used.has(t.id)&&t.type==="expense"&&t.status!=="review"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
+    /* foreign-currency estimates waiting in review get the exact rupee amount */
+    m=app.find(t=>!used.has(t.id)&&t.status==="review"&&t.type==="expense"&&Math.abs(t.amount-it.amount)<=Math.max(30,it.amount*0.06)&&near(t.date,it.date,4));if(m){used.add(m.id);fix.push(Object.assign({},m,{amount:it.amount,status:"posted",notes:(m.notes?m.notes+" ":"")+"Statement से सही रकम: "+inr(it.amount)+"."}));continue}
+    const rec=schedFor(monthOf(it.date)).concat(schedFor(monthOf(date))).find(x=>(x.status==="due"||x.status==="late")&&Math.abs(+x.r.amount-it.amount)<1&&/card/i.test(x.r.pm||"")&&norm(x.r.pm||"").includes(bank)&&!dues.includes(x));if(rec){dues.push(rec);continue}
+    const fee=/\b(gst|igst|cgst|sgst|fee|charge|interest|finance|late|overlimit|markup|surcharge)\b/i.test(it.desc);
+    add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100),date:it.date,type:"expense",amount:it.amount,desc:it.desc||"Card charge",cat:fee?"other":guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+" में था, ऐप में नहीं"+(fee?" (bank charge/GST)":"")+".",tags:["statement"],createdAt:Date.now()})}
+  const have=new Set(allTx().map(t=>t.id));return {add:add.filter(t=>!have.has(t.id)),fix,dues}}
+function pdfPwSheet(){const m=lsGet("kb.pdfPw",{})||{};const need=lsGet("kb.stNeedPw",{})||{};const banks=[...new Set(["icici","sbi"].concat(Object.keys(m),Object.keys(need)))];
+  openSheet('<div class="shead"><h3>Statement PDF passwords</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Password सिर्फ़ इसी फ़ोन में रहता है, कहीं भेजा नहीं जाता. ऐप Gmail से कार्ड statement की PDF खोलकर हर लाइन मिलाता है. जो खर्चा ऐप में नहीं है वह अपनी category के साथ जुड़ जाता है.</div>'+
+  banks.map(b=>'<div class="field"><label for="pw-'+esc(b)+'">'+esc(b.toUpperCase())+' card'+(need[b]?' <span class="badge b-rev">password चाहिए</span>':'')+'</label><input class="inp pw" type="password" autocomplete="off" data-b="'+esc(b)+'" id="pw-'+esc(b)+'" value="'+esc(m[b]||"")+'"></div>').join("")+
+  '<div class="field"><label for="pwnb">दूसरा बैंक जोड़ें (जैसे hdfc, axis)</label><input class="inp" id="pwnb" autocomplete="off"></div><button class="btn primary block" id="pwsave">Save और statements फिर से देखें</button><div id="pwres" style="margin-top:10px"></div>',()=>{
+    $("#pwsave").onclick=()=>{const o={};document.querySelectorAll(".pw").forEach(i=>{if(i.value)o[i.dataset.b]=i.value});const nb=$("#pwnb").value.trim().toLowerCase();lsSet("kb.pdfPw",o);
+      if(nb){closeSheet();const mm=lsGet("kb.pdfPw",{});mm[nb]=mm[nb]||"";lsSet("kb.pdfPw",mm);pdfPwSheet();return}
+      lsSet("kb.stLast",0);$("#pwres").innerHTML='<div class="muted small">Statements देख रहा हूँ…</div>';getToken(true).then(()=>stmtScan()).then(n=>{closeSheet();render();toast(n?"Statement से "+n+" बदलाव":"Statements देखे, सब मिल गया")}).catch(e=>{$("#pwres").innerHTML='<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>'})}})}
+
 async function stmtScan(){const after=Math.floor((lsGet("kb.stLast",0)?lsGet("kb.stLast",0)-3*864e5:Date.now()-40*864e5)/1000);
   const seen=new Set(lsGet("kb.stSeen",[])||[]);const r=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=30&q="+encodeURIComponent('subject:statement (card OR "credit card") after:'+after))).json();
   const add=[];for(const m of r.messages||[]){if(seen.has(m.id))continue;try{const msg=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+m.id+"?format=full")).json();const sm=stmtFromMail(msg);
-      if(sm){const c=stmtCheck(sm);if(c){(c.dues||[]).forEach(x=>markPaid(x.r.id,x.date));if(c.tx)add.push(c.tx)}}}catch(e){if(e.message==="need_tap")throw e}seen.add(m.id)}
-  if(add.length){await writeTxs(add);toast("Card statement से "+add.length+" फ़र्क वाला खर्चा जुड़ा. Other में है, category बदल लें.")}
+      /* PDF first (line by line), then the e-mail text (total only) */
+      let done=false;const H={};(msg.payload.headers||[]).forEach(h=>H[h.name.toLowerCase()]=h.value);
+      const low=((H.from||"")+" "+(H.subject||"")).toLowerCase().replace(/sbi ?card/g,"sbi");const bank=(BANKS.find(b=>new RegExp("\\b"+b.trim()+"\\b").test(low))||"").trim();
+      if(window.__PWA&&bank&&/statement/i.test(H.subject||"")){const by=await mailPdf(msg).catch(e=>{if(e.message==="need_tap")throw e;return null});
+        if(by){const pl=await pdfLines(by,bank).catch(()=>null);
+          if(pl&&pl.needPw){const n=lsGet("kb.stNeedPw",{})||{};n[bank]=true;lsSet("kb.stNeedPw",n);continue}
+          if(pl&&pl.lines){const n=lsGet("kb.stNeedPw",{})||{};delete n[bank];lsSet("kb.stNeedPw",n);const ps=stmtFromPdf(pl.lines,bank);
+            if(ps.items.length){const fd=ps.date||anyDate(H.subject||"")||todayStr();const r=stmtReconcile(bank,"",ps,fd);r.dues.forEach(x=>markPaid(x.r.id,x.date));if(r.fix.length)await writeTxs(r.fix);add.push(...r.add);done=true}}}}
+      if(!done&&sm){const c=stmtCheck(sm);if(c){(c.dues||[]).forEach(x=>markPaid(x.r.id,x.date));if(c.tx)add.push(c.tx)}}}catch(e){if(e.message==="need_tap")throw e}seen.add(m.id)}
+  if(add.length){await writeTxs(add);toast("Card statement से "+add.length+" छूटे खर्चे जुड़े")}
   lsSet("kb.stSeen",[...seen].slice(-500));lsSet("kb.stLast",Date.now());return add.length}
 async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true;
   try{await getToken(interactive);
@@ -1256,7 +1311,8 @@ document.addEventListener("click",()=>{if(!window.__PWA||!gmailDue()||GD.token()
 function gmailBlock(){const on=GM.on(),last=lsGet("kb.gmLast",0),err=lsGet("kb.gmErr","");const n=txList().filter(t=>t.source==="Gmail").length;
   return '<h3 style="margin:22px 0 8px">Gmail से खर्चे अपने आप</h3>'+(on?
     '<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> ऐप खुलते ही (और खुला रहे तो हर आधे घंटे) आपके Gmail में बैंक, कार्ड और UPI के नए alert ईमेल देखे जाते हैं और खर्चे अपने आप जुड़ जाते हैं. आखिरी जाँच: '+esc(last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"अभी नहीं")+' · अब तक '+n+' entries.</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">'+esc(err)+'</div>':"")+
-    '<div class="row"><button class="btn primary" id="gmnow">अभी जाँचें</button><button class="btn ghost" id="gmoff">बंद करें</button></div>':
+    (Object.keys(lsGet("kb.stNeedPw",{})||{}).length?'<div class="banner" style="background:var(--warn-soft);margin-bottom:12px"><span>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement की PDF पर password है. नीचे "Statement passwords" में डालें.</span></div>':"")+
+    '<div class="row"><button class="btn primary" id="gmnow">अभी जाँचें</button><button class="btn" id="gmpw">Statement passwords</button><button class="btn ghost" id="gmoff">बंद करें</button></div>':
     '<div class="muted small" style="margin-bottom:10px">बैंक, क्रेडिट कार्ड और UPI ऐप जो "debited / spent" वाले ईमेल भेजते हैं, उन्हें पढ़कर खर्चे अपने आप जोड़ देगा. ऐप सिर्फ़ पढ़ता है, कोई ईमेल भेजता या मिटाता नहीं. जो खर्चा आप पहले से लिख चुके हैं, वह दोबारा गिना नहीं जाता, "review" में दिखता है.</div><button class="btn primary block" id="gmon">Gmail से खर्चे जोड़ना चालू करें</button>')+'<div id="gmres" style="margin-top:10px"></div>'}
 function wireGmail(){const out=t=>{const o=$("#gmres");if(o)o.innerHTML=t};const bad=e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google से अनुमति नहीं मिली. फिर से दबाएँ.":e.message)+'</div>');
   const done=n=>{closeSheet();render();toast(n?n+" entries Gmail से जुड़ीं":"Gmail देखा, कोई नया खर्चा नहीं मिला")};
@@ -1265,6 +1321,7 @@ function wireGmail(){const out=t=>{const o=$("#gmres");if(o)o.innerHTML=t};const
       .then(tok=>{if(!String((lsGet("kb.gtok",{})||{}).sc||"").includes("gmail.readonly")){lsSet("kb.gmon",false);_tc=null;throw new Error("Gmail वाले box पर ✓ नहीं लगा था. फिर से दबाएँ और Gmail पढ़ने की अनुमति दें.")}
         out('<div class="muted small">पिछले 7 दिन के बैंक ईमेल देख रहा हूँ…</div>');lsSet("kb.gmLast",0);return gmailScan(false)}).then(done).catch(e=>{if(!lsGet("kb.gmLast",0)&&/box/.test(e.message))lsSet("kb.gmon",false);bad(e)})};
   const nw=$("#gmnow");if(nw)nw.onclick=()=>{out('<div class="muted small">Gmail देख रहा हूँ…</div>');gmailScan(true).then(done).catch(bad)};
+  const pw=$("#gmpw");if(pw)pw.onclick=()=>{closeSheet();pdfPwSheet()};
   const of=$("#gmoff");if(of)of.onclick=()=>{lsSet("kb.gmon",false);_tc=null;lsSet("kb.gtok",null);closeSheet();render();toast("Gmail से खर्चे जोड़ना बंद")}}
 
 /* ---------------- events ---------------- */
@@ -1303,6 +1360,7 @@ document.addEventListener("click",e=>{
     case "purgeall":{if(b.dataset.sure){purgeTxs(trashTx());toast("Deleted forever");closeSheet()}else{b.dataset.sure="1";b.textContent="Tap again to confirm"}break}
     case "setlimit":limitSheet();break;
     case "smartlim":smartLimitSheet();break;
+    case "pdfpw":pdfPwSheet();break;
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
