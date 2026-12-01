@@ -1414,11 +1414,11 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#scrim"))closeSh
 function clearF(){S.fcat="";S.fpm="";S.sort="date";S.ftype="all";S.q=""}
 function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat=S.fcat}try{history.replaceState(history.state,"","#"+tab)}catch(err){}render();window.scrollTo(0,0)}
 /* phone Back button: close an open sheet, else go to Overview, and only then leave the app.
-   History entries are stacked as levels above the first one (lvl 0): 1 = home guard, +1 for a non-home tab, +1 for an open sheet.
+   History entries are stacked as levels above the first one (lvl 0): +1 for a non-home tab, +1 for an open sheet; on Overview Back leaves the app.
    Chrome on Android skips entries added without a tap, so entries are only added right after a tap. */
 let _hIgn=0,_hPop=0;
 function hLvl(){try{return (history.state&&history.state.lvl)||0}catch(e){return 0}}
-function hWant(){return 1+(S.tab!=="home"?1:0)+($("#scrim")?1:0)}
+function hWant(){return (S.tab!=="home"?1:0)+($("#scrim")?1:0)}
 function hSync(){try{const cur=hLvl(),want=hWant();
   if(cur<want){for(let l=cur+1;l<=want;l++)history.pushState({kb:"g",lvl:l},"","#"+S.tab)}
   else if(cur>want){_hIgn++;history.go(want-cur)}
@@ -1431,8 +1431,7 @@ window.addEventListener("popstate",()=>{
   const l=hLvl();
   if($("#scrim"))closeSheet();
   else if(S.tab!=="home"){S.tab="home";S.selMode=false;S.sel.clear();clearF();render();window.scrollTo(0,0)}
-  else if(l===0)toast("बंद करने के लिए Back फिर से दबाएँ");
-  else{_hIgn++;history.go(-l);toast("बंद करने के लिए Back फिर से दबाएँ")}
+  else if(l>0){_hIgn++;history.go(-l)}
   try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
