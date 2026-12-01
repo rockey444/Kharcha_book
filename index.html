@@ -504,7 +504,7 @@ async function boot(){
   const tryUse=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   [DB,USER]=await Promise.all([tryUse("db"),tryUse("user")]);
   tryUse("sample").then(x=>{SAMPLE=x;render()});tryUse("dictation").then(x=>{DICT=x});tryUse("downloads").then(x=>{DL=x});
-  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});if(!lsGet("kb.gmFix1",false)){lsSet("kb.gmFix1",true);const bad=txList().filter(t=>t.source==="Gmail"&&/primary card|credit limit|available|total limit/i.test(t.desc||""));if(bad.length){const seen=new Set(bad.map(t=>t.mailId));lsSet("kb.gmSeen",gmSeen().filter(x=>!seen.has(x)));lsSet("kb.gmLast",0);writeTxs(bad.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})))}}if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon()},1500)}
+  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});if(!lsGet("kb.gmFix1",false)){lsSet("kb.gmFix1",true);const bad=txList().filter(t=>t.source==="Gmail"&&/primary card|credit limit|available|total limit/i.test(t.desc||""));if(bad.length){const seen=new Set(bad.map(t=>t.mailId));lsSet("kb.gmSeen",gmSeen().filter(x=>!seen.has(x)));lsSet("kb.gmLast",0);writeTxs(bad.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})))}}if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon();driveInbox().catch(()=>{})},1500)}
   let id=null;try{id=USER?await USER.id():null}catch(e){}
   try{S.owner=USER?!!(await USER.isOwner()):false}catch(e){}
   if(!DB||!id){S.mode="local";if(local){S.months=local.months||{};S.settings=local.settings||null}S.monthsLoaded=S.settingsLoaded=true;bump();setSync();render();return}
@@ -1110,6 +1110,20 @@ async function driveBackupNow(interactive){if(_driveBusy||!GD.on())return false;
     await driveSave(folder,GD.mainName,body);await driveSave(folder,"Kharcha Book backup "+monthOf(todayStr())+".json",body);
     lsSet("kb.gLast",Date.now());lsSet("kb.lastBackup",Date.now());lsSet("kb.gStamp",lsGet("kb.dirty",0));lsSet("kb.gErr","");return true}
   catch(e){if(e.message!=="need_tap")lsSet("kb.gErr",e.message);throw e}finally{_driveBusy=false}}
+
+/* Drive inbox: a "Kharcha Book inbox….json" file dropped into the Backup folder (by you or by Claude) is added once, then moved to trash */
+let _inBusy=false;
+async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())return 0;_inBusy=true;
+  try{const folder=await driveFolder();const q=encodeURIComponent("'"+folder+"' in parents and name contains 'Kharcha Book inbox' and trashed=false");
+    const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,name)")).json();const done=new Set(lsGet("kb.inboxDone",[])||[]);let added=0;
+    for(const f of j.files||[]){if(done.has(f.id))continue;let data;try{data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json()}catch(e){if(e.message==="need_tap")throw e;continue}
+      const have=new Set(allTx().map(t=>t.id));const list=(data.transactions||data||[]).filter(t=>t&&t.id&&t.date&&+t.amount>0&&!have.has(t.id)&&!txList().some(o=>o.type===(t.type||"expense")&&Math.abs(o.amount-t.amount)<0.005&&o.date===t.date&&o.cat===t.cat))
+        .map(t=>Object.assign({type:"expense",status:"posted",notes:"",tags:[],source:"Claude",pm:""},t,{amount:r2(+t.amount),createdAt:Date.now()}));
+      if(list.length){await writeTxs(list);added+=list.length}
+      done.add(f.id);lsSet("kb.inboxDone",[...done].slice(-200));
+      try{await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})})}catch(e){}}
+    if(added)toast(added+" नई entries जुड़ीं");return added}
+  finally{_inBusy=false}}
 /* called after every change and on app open; never shows anything unless it fails twice */
 function markDirty(){lsSet("kb.dirty",(lsGet("kb.dirty",0)||0)+1)}
 function driveDue(){return GD.on()&&lsGet("kb.dirty",0)!==lsGet("kb.gStamp",-1)}
@@ -1199,7 +1213,7 @@ async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true
   catch(e){if(e.message!=="need_tap")lsSet("kb.gmErr",/insufficient|scope|permission/i.test(e.message)?"Gmail पढ़ने की अनुमति नहीं मिली. Gmail वाला बटन फिर से दबाकर Allow करें.":e.message);throw e}
   finally{_gmBusy=false}}
 function gmailDue(){return GM.on()&&Date.now()-lsGet("kb.gmLast",0)>30*60000}
-function gmailSoon(){if(window.__PWA&&gmailDue()&&GD.token())gmailScan(false).catch(()=>{})}
+function gmailSoon(){driveInbox().catch(()=>{});if(window.__PWA&&gmailDue()&&GD.token())gmailScan(false).catch(()=>{})}
 setInterval(gmailSoon,10*60000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")setTimeout(gmailSoon,800)});
 document.addEventListener("click",()=>{if(!window.__PWA||!gmailDue()||GD.token()||_gmBusy||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gmTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gmTry",Date.now());gmailScan(true).then(()=>render()).catch(()=>{})},true);
