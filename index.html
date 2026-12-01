@@ -1364,7 +1364,7 @@ document.addEventListener("click",e=>{
     case "mnext":S.fcat="";S.fpm="";S.sort="date";S.all=false;S.month=addMonths(S.month,1);S.limit=0;render();break;
     case "allm":S.all=!S.all;S.limit=0;render();break;
     case "pickm":S.all=false;S.month=b.dataset.m;render();window.scrollTo(0,0);break;
-    case "day":S.q="";S.tab="txns";S.ftype="all";location.hash="txns";render();setTimeout(()=>{const el=[...document.querySelectorAll(".dayhead")].find(x=>x.firstChild.textContent===dLabel(b.dataset.d));if(el)el.scrollIntoView({block:"start"});else toast("Nothing spent on "+dShort(b.dataset.d))},30);break;
+    case "day":S.q="";S.tab="txns";S.ftype="all";try{history.replaceState(history.state,"","#txns")}catch(err){}render();setTimeout(()=>{const el=[...document.querySelectorAll(".dayhead")].find(x=>x.firstChild.textContent===dLabel(b.dataset.d));if(el)el.scrollIntoView({block:"start"});else toast("Nothing spent on "+dShort(b.dataset.d))},30);break;
     case "fcat":S.fcat=id;S.ftype="all";go("txns");break;
     case "tab-txns":go("txns");break;
     case "ftype":S.ftype=b.dataset.k;render();break;
@@ -1412,7 +1412,16 @@ document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;S
 document.addEventListener("change",e=>{const id=e.target.id;if(id==="msel"){S.fcat="";S.fpm="";S.sort="date";S.all=false;S.month=e.target.value;render()}else if(id==="fcat"){S.fcat=e.target.value;render()}else if(id==="fpm"){S.fpm=e.target.value;render()}else if(id==="fsort"){S.sort=e.target.value;render()}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#scrim"))closeSheet()});
 function clearF(){S.fcat="";S.fpm="";S.sort="date";S.ftype="all";S.q=""}
-function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat=S.fcat}try{history.replaceState(null,"","#"+tab)}catch(err){location.hash=tab}render();window.scrollTo(0,0)}
+function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat=S.fcat}try{history.replaceState(history.state,"","#"+tab)}catch(err){}render();window.scrollTo(0,0)}
+/* phone Back button: close an open sheet, else go to Overview, and only then leave the app */
+let _exitArmed=false;
+function backGuard(){try{history.pushState({kb:"guard"},"","#"+S.tab)}catch(e){}}
+try{history.replaceState({kb:"root"},"",location.pathname+location.search+"#home");backGuard()}catch(e){}
+window.addEventListener("popstate",()=>{
+  if($("#scrim")){closeSheet();backGuard();return}
+  if(S.tab!=="home"){S.tab="home";S.selMode=false;S.sel.clear();clearF();render();window.scrollTo(0,0);backGuard();return}
+  if(!_exitArmed){_exitArmed=true;toast("बंद करने के लिए Back फिर से दबाएँ");setTimeout(()=>{if(_exitArmed){_exitArmed=false;backGuard()}},2500);return}
+});
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
