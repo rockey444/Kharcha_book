@@ -1126,7 +1126,8 @@ function mailText(p){if(!p)return "";const parts=[];(function walk(x){if(!x)retu
   return h[1].replace(/<(style|script)[\s\S]*?<\/\1>/gi," ").replace(/<br\s*\/?>|<\/(p|div|tr|td|li)>/gi,". ").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&#8377;|&#x20b9;/gi,"₹").replace(/&[a-z#0-9]+;/gi," ")}
 /* pick the one sentence that actually describes the money movement */
 const LIMIT_RE=/credit limit|available limit|avail(?:able)?\.? (?:credit|limit|bal)|avl\.? (?:bal|lmt|limit)|available balance|total (?:credit )?limit|outstanding|total due|minimum (?:amount )?due|cash limit/i;
-const FX={usd:88,"us$":88,"$":88,eur:102,"€":102,gbp:117,"£":117,aed:24,sgd:68};
+/* card rate incl. ~3.5% forex markup + GST (USD 5.90 billed ₹546.18 on 1 Dec 2026) */
+const FX={usd:92.6,"us$":92.6,"$":92.6,eur:107,"€":107,gbp:123,"£":123,aed:25.2,sgd:71.5};
 function mailCore(subject,body){const txt=(String(body||"").replace(/\s+/g," ")).slice(0,6000);
   /* drop limit / balance lines: they show money you have, not money you spent */
   const sents=txt.split(/(?<=[.!])\s+(?=[A-Z])|\s{2,}|\.\s+\./).filter(x=>!LIMIT_RE.test(x));
@@ -1142,7 +1143,7 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   let fxNote="";const clean=LIMIT_RE.test(core)?core.split(/(?<=\.)\s+/).filter(x=>!LIMIT_RE.test(x)).join(" "):core;
   const p=parseText("Txn: "+clean);
   if(fx&&!/(?:rs\.?|inr|₹)\s*[\d,]/i.test(clean)){const cur=(isNaN(parseFloat(fx[1]))?fx[1]:fx[2]).toLowerCase(),v=parseFloat((isNaN(parseFloat(fx[1]))?fx[2]:fx[1]).replace(/,/g,""));
-    p.amount=r2(v*(FX[cur]||88));fxNote="विदेशी करंसी: "+cur.toUpperCase()+" "+v+". रुपये में रकम अंदाज़न है, card bill आने पर ठीक कर लें."}
+    p.amount=r2(v*(FX[cur]||92.6));fxNote="विदेशी करंसी: "+cur.toUpperCase()+" "+v+". रुपये में रकम अंदाज़न है, card bill आने पर ठीक कर लें."}
   if(!p.amount||p.amount<=0)return null;
   if(!/debited|credited|spent|paid|withdrawn|sent|transferred|refund|revers|purchase|transaction of|used for|used at/i.test(all))return null;
   const d=new Date(+msg.internalDate||Date.now());p.date=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
