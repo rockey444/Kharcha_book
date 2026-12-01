@@ -494,7 +494,7 @@ async function boot(){
   const tryUse=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   [DB,USER]=await Promise.all([tryUse("db"),tryUse("user")]);
   tryUse("sample").then(x=>{SAMPLE=x;render()});tryUse("dictation").then(x=>{DICT=x});tryUse("downloads").then(x=>{DL=x});
-  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});setTimeout(()=>{autoBackupSoon(0);gmailSoon()},1500)}
+  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon()},1500)}
   let id=null;try{id=USER?await USER.id():null}catch(e){}
   try{S.owner=USER?!!(await USER.isOwner()):false}catch(e){}
   if(!DB||!id){S.mode="local";if(local){S.months=local.months||{};S.settings=local.settings||null}S.monthsLoaded=S.settingsLoaded=true;bump();setSync();render();return}
@@ -1052,11 +1052,18 @@ function getToken(interactive){const t=GD.token();if(t)return Promise.resolve(t)
   if(!interactive)return Promise.reject(new Error("need_tap"));return new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:lsGet("kb.gon",false)?"":"consent",login_hint:lsGet("kb.gemail","")||undefined})})}
 async function gfetch(url,opt){const t=GD.token();if(!t)throw new Error("need_tap");opt=opt||{};opt.headers=Object.assign({Authorization:"Bearer "+t},opt.headers||{});const r=await fetch(url,opt);
   if(r.status===401){lsSet("kb.gtok",null);throw new Error("need_tap")}if(!r.ok){let m="";try{m=(await r.json()).error.message}catch(e){}throw new Error("Drive: "+(m||r.status))}return r}
-async function driveFolder(){let id=lsGet("kb.gfolder","");if(id)return id;
+async function driveRoot(){let id=lsGet("kb.gfolder","");if(id)return id;
   try{const r=await gfetch("https://www.googleapis.com/drive/v3/files/"+GD.knownFolder+"?fields=id,trashed");const j=await r.json();if(!j.trashed)id=j.id}catch(e){if(e.message==="need_tap")throw e}
   if(!id){const q=encodeURIComponent("name='"+GD.folderName+"' and mimeType='application/vnd.google-apps.folder' and trashed=false");const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id)&spaces=drive")).json();id=j.files&&j.files[0]&&j.files[0].id}
   if(!id){const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:GD.folderName,mimeType:"application/vnd.google-apps.folder"})})).json();id=j.id}
   lsSet("kb.gfolder",id);return id}
+/* My Applications › Kharcha book App › Backup (made if missing) */
+async function driveChild(parent,name){const q=encodeURIComponent("'"+parent+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,name)&pageSize=200")).json();const key=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const f=(j.files||[]).find(x=>key(x.name)===key(name));if(f)return f.id;
+  const c=await (await gfetch("https://www.googleapis.com/drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,parents:[parent],mimeType:"application/vnd.google-apps.folder"})})).json();return c.id}
+async function driveFolder(){let id=lsGet("kb.gfolderB","");if(id){try{const j=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+id+"?fields=trashed")).json();if(!j.trashed)return id}catch(e){if(e.message==="need_tap")throw e}}
+  const app=await driveChild(await driveRoot(),"Kharcha book App");id=await driveChild(app,"Backup");lsSet("kb.gfolderB",id);return id}
 async function driveFind(folder,name){const q=encodeURIComponent("name='"+name.replace(/'/g,"\\'")+"' and '"+folder+"' in parents and trashed=false");const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,modifiedTime)&orderBy=modifiedTime desc")).json();return j.files&&j.files[0]}
 async function driveSave(folder,name,body){const f=await driveFind(folder,name);
   if(f){await gfetch("https://www.googleapis.com/upload/drive/v3/files/"+f.id+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body});return f.id}
@@ -1077,11 +1084,11 @@ function autoBackupSoon(delay){if(!window.__PWA||!driveDue())return;clearTimeout
 /* on any tap: if a backup is due and the Google pass has expired, renew it (Google's window flashes and closes) */
 document.addEventListener("click",()=>{if(!window.__PWA||!driveDue()||GD.token()||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gTry",Date.now());driveBackupNow(true).then(()=>render()).catch(()=>{})},true);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&GD.token()&&driveDue())driveBackupNow(false).catch(()=>{})});
-async function driveRestore(){await getToken(true);const folder=await driveFolder();const f=await driveFind(folder,GD.mainName);if(!f)throw new Error("Drive में अभी कोई बैकअप नहीं मिला.");const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();return restoreData(data)}
+async function driveRestore(){await getToken(true);const folder=await driveFolder();const f=await driveFind(folder,GD.mainName)||await driveFind(await driveRoot(),GD.mainName);if(!f)throw new Error("Drive में अभी कोई बैकअप नहीं मिला.");const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();return restoreData(data)}
 function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=lsGet("kb.gErr","");
   const when=last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"अभी नहीं";
   openSheet('<div class="shead"><h3>Google Drive backup</h3>'+closeBtn+'</div>'+
-  (on?'<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> हर बदलाव के बाद आपका डेटा अपने आप Google Drive के <b>My Applications</b> फ़ोल्डर में "Kharcha Book backup.json" में सेव होता है, और हर महीने की एक अलग कॉपी भी. आखिरी बैकअप: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">पिछली बार दिक्कत आई: '+esc(err)+'</div>':"")+
+  (on?'<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>चालू है.</b> हर बदलाव के बाद आपका डेटा अपने आप Google Drive के <b>My Applications › Kharcha book App › Backup</b> फ़ोल्डर में "Kharcha Book backup.json" में सेव होता है, और हर महीने की एक अलग कॉपी भी. आखिरी बैकअप: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">पिछली बार दिक्कत आई: '+esc(err)+'</div>':"")+
     '<div class="row"><button class="btn primary" id="gnow">Back up now</button><button class="btn" id="grest">Restore from Drive</button><button class="btn ghost" id="goff">Turn off</button></div><div id="gres" style="margin-top:10px"></div>'+gmailBlock():
   '<div class="muted small" style="margin-bottom:12px">एक बार जोड़ने के बाद बैकअप अपने आप होता रहेगा. Google पहली बार पूछेगा कि Kharcha Book आपकी Drive में फ़ाइल रख सकता है, Allow दबाएँ. ("Google hasn\'t verified this app" दिखे तो <b>Advanced → Go to Kharcha Book</b> दबाएँ. यह आपका अपना ऐप है.)</div>'+
     '<div class="field"><label for="gcid">Google Client ID</label><input class="inp" id="gcid" autocomplete="off" placeholder="1234…apps.googleusercontent.com" value="'+esc(GD.clientId())+'"></div><button class="btn primary block" id="gcon">Connect Google Drive</button><div id="gres" style="margin-top:10px"></div>'),()=>{
