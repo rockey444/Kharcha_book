@@ -460,6 +460,8 @@ function parseText(raw){
   out.cat=guessCat(out.desc||s,out.type);
   if(out.cat==="other"&&out.type==="expense"){const g=guessCat(s,"expense");if(g!=="other")out.cat=g}
   out.source=isSms?"SMS":"Quick add";
+  /* your own naming rules (kept in your data, e.g. a payee always gets the same name and category) */
+  for(const r of st().renames||[]){try{if(r&&r.match&&new RegExp(r.match,"i").test(s)){if(r.desc)out.desc=r.desc;if(r.cat&&cats().some(c=>c.id===r.cat))out.cat=r.cat;if(r.type)out.type=r.type;break}}catch(e){}}
   return out;
 }
 
@@ -1120,9 +1122,12 @@ async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())ret
       const have=new Set(allTx().map(t=>t.id));const list=(data.transactions||data||[]).filter(t=>t&&t.id&&t.date&&+t.amount>0&&!have.has(t.id)&&!txList().some(o=>o.type===(t.type||"expense")&&Math.abs(o.amount-t.amount)<0.005&&o.date===t.date&&o.cat===t.cat))
         .map(t=>Object.assign({type:"expense",status:"posted",notes:"",tags:[],source:"Claude",pm:""},t,{amount:r2(+t.amount),createdAt:Date.now()}));
       if(list.length){await writeTxs(list);added+=list.length}
+      const rm=(data.remove||[]).map(r=>txList().find(o=>o.date===r.date&&Math.abs(o.amount-r.amount)<0.005&&(!r.desc||norm(o.desc)===norm(r.desc))&&(!r.cat||o.cat===r.cat))).filter(Boolean);
+      if(rm.length){await writeTxs(rm.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})));added+=rm.length}
+      if(Array.isArray(data.renames)&&data.renames.length)await saveSettings(st2=>{const cur=st2.renames||[];for(const r of data.renames){const i=cur.findIndex(x=>x.match===r.match);if(i>=0)cur[i]=r;else cur.push(r)}st2.renames=cur});
       done.add(f.id);lsSet("kb.inboxDone",[...done].slice(-200));
       try{await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})})}catch(e){}}
-    if(added)toast(added+" नई entries जुड़ीं");return added}
+    if(added)toast("Drive से "+added+" बदलाव हुए");return added}
   finally{_inBusy=false}}
 /* called after every change and on app open; never shows anything unless it fails twice */
 function markDirty(){lsSet("kb.dirty",(lsGet("kb.dirty",0)||0)+1)}
