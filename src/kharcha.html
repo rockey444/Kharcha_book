@@ -1189,6 +1189,41 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   if(!p.desc){const from=(H.from||"").replace(/<.*>/,"").replace(/"/g,"").trim();p.desc=from||"Bank alert"}
   if(p.cat==="other"&&p.type==="expense"){const g=guessCat(core,"expense");if(g!=="other")p.cat=g}
   return Object.assign(p,{id:uid(),source:"Gmail",status:fxNote?"review":"posted",notes:fxNote,tags:[],createdAt:Date.now(),mailId:msg.id,_ts:+msg.internalDate||Date.now()})}
+
+/* ---------- credit card statement check: statement total vs what the app has for that card ---------- */
+const BANKS=["sbi","icici","hdfc","axis","kotak","amex","idfc","indusind","yes bank","au bank","rbl","onecard","bob","federal","hsbc","sc "];
+function anyDate(x){x=String(x||"");let m=x.match(/(\d{1,2})[-\/ ](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\/, ]+(\d{2,4})/i);
+  if(m){let y=+m[3];if(y<100)y+=2000;return y+"-"+pad(MON.findIndex(z=>z.toLowerCase()===m[2].toLowerCase().slice(0,3))+1)+"-"+pad(+m[1])}
+  m=x.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2}),? (\d{4})/i);if(m)return m[3]+"-"+pad(MON.findIndex(z=>z.toLowerCase()===m[1].toLowerCase().slice(0,3))+1)+"-"+pad(+m[2]);
+  m=x.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return y+"-"+pad(+m[2])+"-"+pad(+m[1])}return ""}
+function stmtFromMail(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach(h=>H[h.name.toLowerCase()]=h.value);
+  const subj=H.subject||"",body=(mailText(msg.payload)||msg.snippet||"").replace(/\s+/g," "),all=subj+" "+body;
+  if(!/statement/i.test(subj+" "+body.slice(0,400))||!/card/i.test(all))return null;
+  const low=((H.from||"")+" "+subj+" "+body).toLowerCase();const bank=BANKS.find(b=>new RegExp("\\b"+b.trim()+"\\b").test(low.replace(/sbi ?card/g,"sbi")));if(!bank)return null;
+  const tm=body.match(/(total (?:amount )?due|total dues|total outstanding|total amount payable|amount payable|closing balance)\s*(?:is|of|:|-)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)/i)||body.match(/(total (?:amount )?due|total dues)[^\d]{0,40}?(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  if(!tm)return null;const total=r2(parseFloat(tm[2].replace(/,/g,"")));if(!(total>0))return null;
+  let dm=body.match(/statement (?:date|dated|generated on|as on)\s*(?:is|:|-)?\s*([^.;]{6,20})/i)||body.match(/(?:period|from)[^.;]{0,30}?\bto\s+([^.;]{6,20})/i)||subj.match(/(?:dated|for|as on)\s+([^.;]{6,20})/i);
+  let date=dm?anyDate(dm[1]):"";if(!date){const d=new Date(+msg.internalDate||Date.now());d.setDate(d.getDate()-1);date=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+  const l4=(all.match(/(?:xx+|\*{2,}|ending(?: in| with)?\s*)(\d{4})/i)||[])[1]||"";
+  return {bank:bank.trim(),last4:l4,total,date,mailId:msg.id}}
+function cardTx(bank,from,to){return txList().filter(t=>posted(t)&&t.date>from&&t.date<=to&&(t.type==="expense"||t.type==="refund")&&/card/i.test(t.pm||"")&&norm(t.pm||"").includes(bank))}
+function stmtCheck(sm){const id="stmt-"+sm.bank.replace(/\W/g,"")+"-"+sm.date;if(allTx().some(t=>t.id===id))return null;
+  const prev=addMonths(monthOf(sm.date),-1)+"-"+sm.date.slice(8);const list=cardTx(sm.bank,prev,sm.date);
+  const app=r2(list.reduce((a,t)=>a+(t.type==="refund"?-t.amount:t.amount),0));let diff=r2(sm.total-app);
+  /* EMIs / subscriptions set up as recurring on this card but not yet marked paid: the statement shows them, so mark them paid instead of adding a difference */
+  const dues=[];for(const m of new Set([monthOf(prev),monthOf(sm.date)]))for(const x of schedFor(m))if((x.status==="due"||x.status==="late")&&x.date>prev&&x.date<=sm.date&&/card/i.test(x.r.pm||"")&&norm(x.r.pm||"").includes(sm.bank)&&+x.r.amount<=diff+1){dues.push(x);diff=r2(diff-(+x.r.amount))}
+  if(!(diff>Math.max(50,sm.total*0.01)))return {ok:true,app,diff,dues};
+  const pmc={};list.forEach(t=>pmc[t.pm]=(pmc[t.pm]||0)+1);const pm=Object.keys(pmc).sort((a,b)=>pmc[b]-pmc[a])[0]||(sm.bank.toUpperCase()+" credit card");
+  const B=sm.bank.toUpperCase();
+  return {dues,tx:{id,date:sm.date,type:"expense",amount:diff,desc:B+" card statement difference"+(sm.last4?" · XX"+sm.last4:""),cat:"other",pm,source:"Statement",status:"posted",tags:["statement"],createdAt:Date.now(),
+    notes:"Statement "+dShort(sm.date)+": total due "+inr(sm.total)+". ऐप में इस कार्ड के "+dShort(addDaysStr(prev,1))+" से "+dShort(sm.date)+" तक के खर्च "+inr(app)+". फ़र्क "+inr(diff)+" (EMI, fee, interest, GST या छूटा हुआ खर्च हो सकता है). सही category चुन लें."}}}
+function addDaysStr(d,n){return addDays(d,n)}
+async function stmtScan(){const after=Math.floor((lsGet("kb.stLast",0)?lsGet("kb.stLast",0)-3*864e5:Date.now()-40*864e5)/1000);
+  const seen=new Set(lsGet("kb.stSeen",[])||[]);const r=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=30&q="+encodeURIComponent('subject:statement (card OR "credit card") after:'+after))).json();
+  const add=[];for(const m of r.messages||[]){if(seen.has(m.id))continue;try{const msg=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+m.id+"?format=full")).json();const sm=stmtFromMail(msg);
+      if(sm){const c=stmtCheck(sm);if(c){(c.dues||[]).forEach(x=>markPaid(x.r.id,x.date));if(c.tx)add.push(c.tx)}}}catch(e){if(e.message==="need_tap")throw e}seen.add(m.id)}
+  if(add.length){await writeTxs(add);toast("Card statement से "+add.length+" फ़र्क वाला खर्चा जुड़ा. Other में है, category बदल लें.")}
+  lsSet("kb.stSeen",[...seen].slice(-500));lsSet("kb.stLast",Date.now());return add.length}
 async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true;
   try{await getToken(interactive);
     const last=lsGet("kb.gmLast",0),after=Math.floor((last?last-2*864e5:Date.now()-7*864e5)/1000);
@@ -1205,6 +1240,7 @@ async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true
       if(txList().some(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&Math.abs(new Date(o.date)-new Date(t.date))<=864e5&&o.source!=="Gmail"))t.status="review";
       delete t._ts;add.push(t)}
     if(add.length)await writeTxs(add);
+    try{await stmtScan()}catch(e){if(e.message==="need_tap")throw e}
     lsSet("kb.gmSeen",[...seen].slice(-3000));lsSet("kb.gmLast",Date.now());lsSet("kb.gmErr","");
     if(add.length)toast(add.length+(add.length>1?" खर्चे":" खर्चा")+" Gmail से जुड़े"+(add.some(t=>t.status==="review")?" (कुछ review में)":""));
     return add.length}
