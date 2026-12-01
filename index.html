@@ -662,6 +662,7 @@ function viewTxns(){
   h+='<div class="chips" style="margin-bottom:8px">'+[["all","All"],["expense","Expenses"],["refund","Refunds"],["transfer","Transfers"],["review","In review"],["dup","Duplicates"]].map(([k,l])=>'<button class="chip'+(S.ftype===k?" on":"")+'" data-act="ftype" data-k="'+k+'">'+l+'</button>').join("")+'</div>';
   h+='<div class="row" style="margin-bottom:6px"><select class="inp" id="fcat" style="flex:1;height:38px;min-width:120px"><option value="">All categories</option>'+cats().map(c=>'<option value="'+esc(c.id)+'"'+(S.fcat===c.id?" selected":"")+'>'+esc(c.name)+'</option>').join("")+'</select><select class="inp" id="fpm" style="flex:1;height:38px;min-width:120px"><option value="">All payment methods</option>'+st().pms.map(p=>'<option'+(S.fpm===p?" selected":"")+'>'+esc(p)+'</option>').join("")+'</select><select class="inp" id="fsort" style="width:auto;height:38px"><option value="date">Newest</option><option value="amount"'+(S.sort==="amount"?" selected":"")+'>Biggest</option></select></div>';
   h+='<div class="row" style="justify-content:space-between;margin:8px 0 2px"><span class="muted small num">'+list.length+' transactions · net '+inr(s.net)+'</span><button class="btn sm'+(S.selMode?" primary":"")+'" data-act="selmode">'+(S.selMode?"Done":"Select")+'</button></div>';
+  if(S.fcat||S.fpm||S.sort!=="date"||S.ftype!=="all"||S.q)h+='<button class="btn sm block" data-act="clearf" style="margin-bottom:8px">फ़िल्टर हटाएँ, सारे खर्चे तारीख से देखें</button>';
   if(!list.length)h+='<div class="empty">'+(S.q||S.fcat||S.fpm||S.ftype!=="all"?"Nothing matches these filters.":"No transactions in this period yet.")+'</div>';
   else{let last="";let chunk=list.slice(0,S.limit||200);const dayTot={};for(const t of list){if(t.type==="expense")dayTot[t.date]=(dayTot[t.date]||0)+t.amount;else if(t.type==="refund")dayTot[t.date]=(dayTot[t.date]||0)-t.amount}
     for(const t of chunk){if(S.sort==="date"&&t.date!==last){last=t.date;h+='<div class="dayhead"><span>'+dLabel(t.date)+'</span><span class="num">'+(dayTot[t.date]?inr(dayTot[t.date]):"")+'</span></div>'}h+=txRow(t,{dup:!!dupOf(t),showDate:S.sort!=="date"})}
@@ -1220,7 +1221,7 @@ function wireGmail(){const out=t=>{const o=$("#gmres");if(o)o.innerHTML=t};const
 
 /* ---------------- events ---------------- */
 document.addEventListener("click",e=>{
-  const tb=e.target.closest("[data-tab]");if(tb&&!e.target.closest("[data-act]")){go(tb.dataset.tab);return}
+  const tb=e.target.closest("[data-tab]");if(tb&&!e.target.closest("[data-act]")){clearF();go(tb.dataset.tab);return}
   const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act,id=b.dataset.id;
   const find=id=>txList().find(t=>t.id===id)||trashTx().find(t=>t.id===id);
   switch(a){
@@ -1231,8 +1232,9 @@ document.addEventListener("click",e=>{
     case "sms":quickSheet(true);break;
     case "ask":askSheet();break;
     case "theme":{const cur=document.documentElement.getAttribute("data-theme");const dark=cur?cur==="dark":matchMedia("(prefers-color-scheme: dark)").matches;const n=dark?"light":"dark";document.documentElement.setAttribute("data-theme",n);lsSet("kb.theme",n);break}
-    case "mprev":S.all=false;S.month=addMonths(S.month,-1);S.limit=0;render();break;
-    case "mnext":S.all=false;S.month=addMonths(S.month,1);S.limit=0;render();break;
+    case "clearf":clearF();render();break;
+    case "mprev":S.fcat="";S.fpm="";S.sort="date";S.all=false;S.month=addMonths(S.month,-1);S.limit=0;render();break;
+    case "mnext":S.fcat="";S.fpm="";S.sort="date";S.all=false;S.month=addMonths(S.month,1);S.limit=0;render();break;
     case "allm":S.all=!S.all;S.limit=0;render();break;
     case "pickm":S.all=false;S.month=b.dataset.m;render();window.scrollTo(0,0);break;
     case "day":S.q="";S.tab="txns";S.ftype="all";location.hash="txns";render();setTimeout(()=>{const el=[...document.querySelectorAll(".dayhead")].find(x=>x.firstChild.textContent===dLabel(b.dataset.d));if(el)el.scrollIntoView({block:"start"});else toast("Nothing spent on "+dShort(b.dataset.d))},30);break;
@@ -1278,8 +1280,9 @@ document.addEventListener("click",e=>{
   }
 });
 document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;S.limit=0;render()}});
-document.addEventListener("change",e=>{const id=e.target.id;if(id==="msel"){S.all=false;S.month=e.target.value;render()}else if(id==="fcat"){S.fcat=e.target.value;render()}else if(id==="fpm"){S.fpm=e.target.value;render()}else if(id==="fsort"){S.sort=e.target.value;render()}});
+document.addEventListener("change",e=>{const id=e.target.id;if(id==="msel"){S.fcat="";S.fpm="";S.sort="date";S.all=false;S.month=e.target.value;render()}else if(id==="fcat"){S.fcat=e.target.value;render()}else if(id==="fpm"){S.fpm=e.target.value;render()}else if(id==="fsort"){S.sort=e.target.value;render()}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#scrim"))closeSheet()});
+function clearF(){S.fcat="";S.fpm="";S.sort="date";S.ftype="all";S.q=""}
 function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat=S.fcat}try{history.replaceState(null,"","#"+tab)}catch(err){location.hash=tab}render();window.scrollTo(0,0)}
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
