@@ -1403,19 +1403,29 @@ document.addEventListener("change",e=>{const id=e.target.id;if(id==="msel"){S.fc
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#scrim"))closeSheet()});
 function clearF(){S.fcat="";S.fpm="";S.sort="date";S.ftype="all";S.q=""}
 function go(tab){S.tab=tab;S.selMode=false;S.sel.clear();if(tab!=="txns"){S.fcat=S.fcat}try{history.replaceState(history.state,"","#"+tab)}catch(err){}render();window.scrollTo(0,0)}
-/* phone Back button: close an open sheet, else go to Overview, and only then leave the app */
-let _exitArmed=false;
-function backGuard(){try{history.pushState({kb:"guard"},"","#"+S.tab)}catch(e){}}
-try{history.replaceState({kb:"root"},"",location.pathname+location.search+"#home");backGuard()}catch(e){}
-/* Chrome on Android skips history entries added without a tap, so (re)add the guard during taps */
-document.addEventListener("click",()=>{try{if(!history.state||history.state.kb!=="guard"){_exitArmed=false;backGuard()}}catch(e){}},true);
-document.addEventListener("touchend",()=>{try{if(!history.state||history.state.kb!=="guard"){_exitArmed=false;backGuard()}}catch(e){}},{capture:true,passive:true});
+/* phone Back button: close an open sheet, else go to Overview, and only then leave the app.
+   History entries are stacked as levels above the first one (lvl 0): 1 = home guard, +1 for a non-home tab, +1 for an open sheet.
+   Chrome on Android skips entries added without a tap, so entries are only added right after a tap. */
+let _hIgn=0,_hPop=0;
+function hLvl(){try{return (history.state&&history.state.lvl)||0}catch(e){return 0}}
+function hWant(){return 1+(S.tab!=="home"?1:0)+($("#scrim")?1:0)}
+function hSync(){try{const cur=hLvl(),want=hWant();
+  if(cur<want){for(let l=cur+1;l<=want;l++)history.pushState({kb:"g",lvl:l},"","#"+S.tab)}
+  else if(cur>want){_hIgn++;history.go(want-cur)}
+  else history.replaceState(history.state,"","#"+S.tab)}catch(e){}}
+try{history.replaceState({kb:"g",lvl:0},"",location.pathname+location.search+"#home")}catch(e){}
+document.addEventListener("click",()=>setTimeout(hSync,0),true);
 window.addEventListener("popstate",()=>{
-  if($("#scrim")){closeSheet();backGuard();return}
-  if(S.tab!=="home"){S.tab="home";S.selMode=false;S.sel.clear();clearF();render();window.scrollTo(0,0);backGuard();return}
-  if(!_exitArmed){_exitArmed=true;toast("बंद करने के लिए Back फिर से दबाएँ");setTimeout(()=>{if(_exitArmed){_exitArmed=false;backGuard()}},2500);return}
+  _hPop=Date.now();
+  if(_hIgn>0){_hIgn--;try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}return}
+  const l=hLvl();
+  if($("#scrim"))closeSheet();
+  else if(S.tab!=="home"){S.tab="home";S.selMode=false;S.sel.clear();clearF();render();window.scrollTo(0,0)}
+  else if(l===0)toast("बंद करने के लिए Back फिर से दबाएँ");
+  else{_hIgn++;history.go(-l);toast("बंद करने के लिए Back फिर से दबाएँ")}
+  try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
-window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
+window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
 render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);const q=new URLSearchParams(location.search),sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
