@@ -20,14 +20,18 @@ sw_reg='''<script>if("serviceWorker" in navigator){addEventListener("load",()=>n
 html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'+reset+body.replace('<header class="top">','</head><body><header class="top">',1)+sw_reg+'</body></html>'
 # move <title>..style to head: everything before <header is head content already (title, meta, link, style)
 open('pwa/index.html','w').write(html)
-manifest={"name":"Kharcha Book","short_name":"Kharcha Book","description":"Personal expense tracker in rupees","id":"./","start_url":"./?source=pwa","scope":"./","display":"standalone","orientation":"portrait","background_color":"#F3F5F2","theme_color":"#0F5B4C","lang":"en-IN","categories":["finance","productivity"],"share_target":{"action":"./","method":"GET","params":{"title":"title","text":"text","url":"url"}},
+manifest={"name":"Kharcha Book","short_name":"Kharcha Book","description":"Personal expense tracker in rupees","id":"./","start_url":"./?source=pwa","scope":"./","display":"standalone","orientation":"portrait","background_color":"#F3F5F2","theme_color":"#0F5B4C","lang":"en-IN","categories":["finance","productivity"],"share_target":{"action":"./","method":"POST","enctype":"multipart/form-data","params":{"title":"title","text":"text","url":"url","files":[{"name":"image","accept":["image/*"]}]}},
  "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}],
  "shortcuts":[{"name":"Add expense","short_name":"Add","url":"./?action=add","icons":[{"src":"icon-192.png","sizes":"192x192"}]},{"name":"Quick add","url":"./?action=quick","icons":[{"src":"icon-192.png","sizes":"192x192"}]}]}
 json.dump(manifest,open('pwa/manifest.webmanifest','w'),indent=1)
 sw='''const C="kb-%s";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
-self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET")return;const u=new URL(r.url);
+self.addEventListener("fetch",e=>{const r=e.request;
+ if(r.method==="POST"&&new URL(r.url).pathname===new URL("./",self.registration.scope).pathname){e.respondWith((async()=>{const f=await r.formData();const img=f.getAll("image").find(x=>x&&x.size);
+   if(img){const c=await caches.open("kb-share");await c.put("shared-image",new Response(img,{headers:{"content-type":img.type||"image/jpeg"}}));return Response.redirect(new URL("./?shared=image",self.registration.scope).href,303)}
+   const p=new URLSearchParams();["title","text","url"].forEach(k=>{const v=f.get(k);if(v)p.set(k,v)});return Response.redirect(new URL("./?"+p.toString(),self.registration.scope).href,303)})());return}
+ if(r.method!=="GET")return;const u=new URL(r.url);
  if(r.mode==="navigate"){e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(C).then(c=>c.put("index.html",cp));return res}).catch(()=>caches.match("index.html")));return}
  if(u.origin===location.origin){e.respondWith(caches.match(r,{ignoreSearch:true}).then(m=>m||fetch(r)));return}
  if(u.hostname.endsWith("fonts.googleapis.com")||u.hostname.endsWith("fonts.gstatic.com")){e.respondWith(caches.open(C+"-fonts").then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{c.put(r,res.clone());return res}))))}

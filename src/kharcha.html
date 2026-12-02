@@ -699,7 +699,7 @@ function viewBudget(){
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
-const APP_VERSION="1.0.1",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.1.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -767,7 +767,51 @@ function txSheet(t,isNew,extra){
       delete nt._onSave;writeTxs([nt]);finish()});
   });
 }
-function addFlow(type){txSheet({type:type||"expense"},true)}
+function addFlow(type){txSheet({type:type||"expense"},true,window.__PWA?'<button type="button" class="btn block" data-act="shot" style="margin-bottom:14px">📷 Add from payment screenshot</button>':"")}
+
+/* ---------- add from a payment screenshot (Claude reads the image) ---------- */
+const SHOT_SYS="You read screenshots of Indian payment apps (Google Pay, PhonePe, Paytm, BHIM, bank apps, card or SMS screens). Return ONLY one JSON object, no other text: {\"is_payment\":true|false,\"status\":\"success|failed|pending\",\"direction\":\"paid|received|refund\",\"amount\":number in INR without commas,\"payee\":\"person or shop the money went to (or came from, if received)\",\"upi_id\":\"\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"app\":\"Google Pay, PhonePe, ...\",\"bank\":\"the user's own bank or card issuer, e.g. SBI, ICICI, HDFC\",\"last4\":\"user's account or card last digits\",\"is_card\":true|false,\"txn_id\":\"UPI transaction ID or reference\",\"note\":\"any message on the payment\",\"category_hint\":\"food, fuel, shopping, rent, medicine, travel... if obvious, else empty\"}. Use empty strings when something is not shown. If several payments are shown, use the most prominent one. Dates on screen like '2 Dec 2026, 1:15 pm' must become 2026-12-02 and 13:15.";
+async function shotPrep(file){const url=URL.createObjectURL(file);try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error("Could not open the image"));i.src=url});
+  const k=Math.min(1,1568/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",0.88).split(",")[1]}finally{URL.revokeObjectURL(url)}}
+async function shotRead(file){const b64=await shotPrep(file);const client=await claudeClient();
+  const m=await client.messages.create({model:lsGet("kb.model","claude-opus-5-5"),max_tokens:1000,system:SHOT_SYS,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},{type:"text",text:"Read this payment screenshot. Today is "+todayStr()+"."}]}]});
+  const txt=(m.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("");const j=txt.match(/\{[\s\S]*\}/);if(!j)throw new Error("Could not read the screenshot");return JSON.parse(j[0])}
+function shotToTx(d){
+  const amount=r2(parseFloat(String(d.amount==null?"":d.amount).replace(/[,₹\s]/g,"")));if(!(amount>0))return null;
+  const type=d.direction==="received"?"income":d.direction==="refund"?"refund":"expense";
+  const title=s=>String(s||"").trim().replace(/\s+/g," ").replace(/\S+/g,w=>/^[A-Z0-9&.]{2,4}$/.test(w)&&!/^[A-Z][a-z]/.test(w)&&w.length<=3?w:w.charAt(0).toUpperCase()+w.slice(1).toLowerCase());
+  const t={id:uid(),type,amount,desc:title(d.payee)||String(d.upi_id||"").split("@")[0]||"Payment",date:/^\d{4}-\d\d-\d\d$/.test(d.date||"")&&d.date<=todayStr()?d.date:todayStr(),status:"posted",tags:["screenshot"],source:"Screenshot",createdAt:Date.now()};
+  const ref=String(d.txn_id||"").replace(/\s/g,"");
+  if(ref.length>=6){const ex=txList().find(x=>(x.notes||"").includes(ref)||x.upiRef===ref);if(ex)return {dup:ex}}
+  if(ref)t.upiRef=ref;
+  t.cat=guessCat([d.payee,d.note,d.category_hint].filter(Boolean).join(" "),type);
+  const bm=String(d.bank||"").toLowerCase().match(/state bank|sbi|icici|hdfc|axis|kotak|idfc|pnb|punjab national|indusind|yes bank|bank of baroda/);
+  const bk=bm?({"state bank":"sbi","punjab national":"pnb","bank of baroda":"bob","yes bank":"yes"}[bm[0]]||bm[0]):"";
+  const upi=!d.is_card&&(/pay|upi|bhim|phonepe|paytm/i.test(d.app||"")||!!d.upi_id||!!ref);
+  if(bk){const c=st().pms.filter(p=>norm(p).includes(bk));t.pm=c.find(p=>d.is_card?/card/i.test(p):upi?/upi/i.test(p)&&!/card/i.test(p):!/card/i.test(p))||c.find(p=>d.is_card===/card/i.test(p))||((upi?"UPI · ":"")+bk.toUpperCase()+(d.is_card?" credit card":upi?"":" account"))}
+  else t.pm=upi?"UPI":"";
+  const rs=[d.payee,d.upi_id,d.note].filter(Boolean).join(" ");
+  for(const r of st().renames||[]){try{if(r&&r.match&&new RegExp(r.match,"i").test(rs)){if(r.desc)t.desc=r.desc;if(r.cat&&cats().some(c=>c.id===r.cat))t.cat=r.cat;if(r.type)t.type=r.type;break}}catch(e){}}
+  if(!cats(kindOf(t.type)).some(c=>c.id===t.cat))t.cat=guessCat(t.desc,t.type);
+  t.notes=["From "+(d.app||"payment")+" screenshot"+(d.time?" · "+d.time:""),ref?"UPI ref "+ref:"",d.note||""].filter(Boolean).join(" · ");
+  if(d.status==="pending"){t.status="review";t.notes+=" · payment was pending"}
+  const near=txList().find(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&Math.abs((new Date(o.date)-new Date(t.date))/864e5)<=1);
+  if(near){t.status="review";t.notes+=" · maybe already added on "+dShort(near.date)+" ("+near.desc+")"}
+  return t}
+async function addFromShot(file){
+  if(!lsGet("kb.apiKey","")){toast("Add your Claude API key in More → Claude AI to read screenshots");return}
+  toast("Reading screenshot…");
+  try{const d=await shotRead(file);
+    if(!d||d.is_payment===false){toast("This doesn't look like a payment screenshot");return}
+    if(d.status==="failed"){toast("This payment failed, so nothing was added");return}
+    const t=shotToTx(d);if(!t){toast("No amount found in the screenshot");return}
+    if(t.dup){toast("Already added on "+dShort(t.dup.date));txSheet(t.dup,false);return}
+    await writeTxs([t]);
+    toast((t.status==="review"?"Added to review: ":"Added ")+inr(t.amount)+" · "+t.desc,"Undo",()=>{closeSheet();writeTxs([Object.assign({},t,{deleted:true,delAt:Date.now()})])});
+    txSheet(t,false);
+  }catch(e){toast(e&&/screenshot|image/i.test(e.message||"")?e.message:aiErr(e))}}
+function pickShot(){const i=document.createElement("input");i.type="file";i.accept="image/*";i.onchange=()=>{const f=i.files&&i.files[0];if(f){closeSheet();addFromShot(f)}};i.click()}
 
 /* quick add / voice */
 let dictStop=null;
@@ -1382,6 +1426,7 @@ document.addEventListener("click",e=>{
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
+    case "shot":pickShot();break;
     case "chkupd":{toast("Checking for update…");navigator.serviceWorker.getRegistration().then(r=>r?r.update().then(()=>{if(!r.installing&&!r.waiting)toast("You have the latest version ("+APP_VERSION+")")}):toast("You have the latest version ("+APP_VERSION+")")).catch(()=>toast("Could not check, no internet?"));break}
     case "mkrec":{const t=find(id);if(!t)return;recEditSheet({name:t.desc||cat(t.cat).name,amount:t.amount,cat:t.cat,pm:t.pm||"",freq:"monthly",day:+t.date.slice(8),month:+t.date.slice(5,7),start:t.date,type:t.type,paid:{[t.date]:t.id},_tx:t.id});break}
     case "sugadd":{const s=suggestRecurring().find(x=>x.key===b.dataset.k);if(s)recEditSheet({name:s.name,amount:s.amount,cat:s.cat,pm:s.pm,day:s.day});break}
@@ -1434,6 +1479,6 @@ window.addEventListener("popstate",()=>{
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);const q=new URLSearchParams(location.search),sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
