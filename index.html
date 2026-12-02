@@ -848,6 +848,7 @@ async function boot(){
   const tryUse=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   [DB,USER]=await Promise.all([tryUse("db"),tryUse("user")]);
   tryUse("sample").then(x=>{SAMPLE=x;render()});tryUse("dictation").then(x=>{DICT=x});tryUse("downloads").then(x=>{DL=x});
+  if(window.__PWA)statsBoot();
   if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(!lsGet("kb.gMig2",false)){lsSet("kb.gMig2",true);if(lsGet("kb.gon",false))lsSet("kb.gfull",true)}loadGis().catch(()=>{});if(!lsGet("kb.gmFix1",false)){lsSet("kb.gmFix1",true);const bad=txList().filter(t=>t.source==="Gmail"&&/primary card|credit limit|available|total limit/i.test(t.desc||""));if(bad.length){const seen=new Set(bad.map(t=>t.mailId));lsSet("kb.gmSeen",gmSeen().filter(x=>!seen.has(x)));lsSet("kb.gmLast",0);writeTxs(bad.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})))}}if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon();driveInbox().catch(()=>{})},1500)}
   let id=null;try{id=USER?await USER.id():null}catch(e){}
   try{S.owner=USER?!!(await USER.isOwner()):false}catch(e){}
@@ -1090,13 +1091,67 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.12.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.13.0",APP_BUILD="2 Dec 2026";
+/* ---------------- Usage count (admin) ---------------- */
+// Anonymous install count in the owner's own Firebase (Firestore). Only: random install id, first/last open,
+// platform, plan, app version, open count, installed or not, and Google email only when signed in. Never any entries.
+const STATS={project:"kharchabook-516418",key:""};
+const STATS_DOC=id=>"https://firestore.googleapis.com/v1/projects/"+STATS.project+"/databases/(default)/documents/installs/"+id;
+function statsPlatform(){const u=navigator.userAgent||"";return /android/i.test(u)?"Android":/iphone|ipad|ipod/i.test(u)?"iPhone":/windows/i.test(u)?"Windows":/mac os/i.test(u)?"Mac":/linux|cros/i.test(u)?"Linux":"Other"}
+function statsId(){let id=lsGet("kb.sid","");if(!/^[a-f0-9]{24}$/.test(id)){id=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,"0")).join("");lsSet("kb.sid",id);lsSet("kb.sFirst",Date.now())}return id}
+let _statsBusy=false;
+async function statsPing(force){if(!window.__PWA||!STATS.project||_statsBusy||!navigator.onLine||!(window.crypto&&crypto.getRandomValues))return;
+  const id=statsId(),now=Date.now(),inst=isStandalone(),em=curEmail(),sig=[inst,em,plan(),APP_VERSION].join("|");
+  if(!force&&now-lsGet("kb.sLast",0)<6*3600000&&lsGet("kb.sSig","")===sig)return;
+  _statsBusy=true;const ts=t=>({timestampValue:new Date(t).toISOString()});
+  const f={first:ts(lsGet("kb.sFirst",now)),last:ts(now),platform:{stringValue:statsPlatform()},plan:{stringValue:plan()},ver:{stringValue:APP_VERSION},opens:{integerValue:String(lsGet("kb.sOpens",1))},installed:{booleanValue:inst}};
+  if(em)f.email={stringValue:em.slice(0,119)};
+  try{const r=await fetch(STATS_DOC(id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields:f})});if(r.ok){lsSet("kb.sLast",now);lsSet("kb.sSig",sig)}}catch(e){}
+  _statsBusy=false}
+function statsBoot(){if(!window.__PWA)return;try{statsId();lsSet("kb.sOpens",lsGet("kb.sOpens",0)+1)}catch(e){return}
+  setTimeout(()=>statsPing(false),3000);
+  window.addEventListener("appinstalled",()=>setTimeout(()=>statsPing(true),1500));
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")statsPing(false)})}
+let _adminTok=null;
+async function adminIdToken(){if(_adminTok&&_adminTok.exp>Date.now())return _adminTok.t;
+  if(!STATS.key)throw new Error("Server not set up yet");
+  const at=await getToken(true);
+  const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key="+STATS.key,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({postBody:"access_token="+encodeURIComponent(at)+"&providerId=google.com",requestUri:location.origin,returnSecureToken:true,returnIdpCredential:false})});
+  const j=await r.json().catch(()=>({}));if(!r.ok||!j.idToken)throw new Error((j.error&&j.error.message)||"Sign-in failed");
+  _adminTok={t:j.idToken,exp:Date.now()+(+j.expiresIn||3600)*1000-120000};return j.idToken}
+async function adminUsers(){const tok=await adminIdToken();const out=[];let page="";
+  for(let i=0;i<40;i++){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+STATS.project+"/databases/(default)/documents/installs?pageSize=300"+(page?"&pageToken="+encodeURIComponent(page):""),{headers:{Authorization:"Bearer "+tok}});
+    const j=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401||r.status===403)_adminTok=null;throw new Error(r.status===403?"Not allowed. Sign in with the admin Gmail.":(j.error&&j.error.message)||"Could not load")}
+    for(const d of j.documents||[]){const F=d.fields||{},v=k=>F[k]?(F[k].stringValue??F[k].timestampValue??F[k].integerValue??F[k].booleanValue):null;
+      out.push({id:d.name.split("/").pop(),first:Date.parse(v("first"))||0,last:Date.parse(v("last"))||0,platform:v("platform")||"",plan:v("plan")||"",ver:v("ver")||"",opens:+v("opens")||0,installed:v("installed")===true,email:v("email")||""})}
+    if(!j.nextPageToken)break;page=j.nextPageToken}
+  return out.sort((a,b)=>b.last-a.last)}
+function agoTxt(t){const m=Math.round((Date.now()-t)/60000);if(m<2)return "just now";if(m<60)return m+" min ago";const h=Math.round(m/60);if(h<24)return h+" h ago";const d=Math.round(h/24);return d<31?d+(d===1?" day ago":" days ago"):new Date(t).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
+let _admFilter="all",_admRows=null;
+function adminUsersSheet(reload){if(!isAdmin())return;
+  const body='<div class="shead"><h3>App users</h3>'+closeBtn+'</div><div id="admBody">'+(_admRows&&!reload?adminUsersHtml(_admRows):'<div class="loading">Loading users…</div>')+'</div>';
+  openSheet(body);if(_admRows&&!reload)return;
+  adminUsers().then(rows=>{_admRows=rows;const el=$("#admBody");if(el)el.innerHTML=adminUsersHtml(rows)}).catch(e=>{const el=$("#admBody");if(el)el.innerHTML='<div class="empty">'+esc(e.message||"Could not load")+'</div><button class="btn block" data-act="admusers" data-reload="1">Try again</button>'})}
+function adminUsersHtml(rows){const D=86400000,now=Date.now(),cnt=f=>rows.filter(f).length;
+  const kv=(a,b)=>'<div class="kv"><span>'+a+'</span><b class="num">'+b+'</b></div>';
+  const tile=(n,l)=>'<div style="flex:1;min-width:90px;background:var(--soft,rgba(15,91,76,.08));border-radius:12px;padding:10px 12px"><div class="num" style="font-size:24px;font-weight:700">'+n+'</div><div class="muted small">'+l+'</div></div>';
+  let h='<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">'+tile(rows.length,"Total users")+tile(cnt(r=>r.installed),"Installed app")+tile(cnt(r=>now-r.last<7*D),"Active, 7 days")+'</div>';
+  h+=kv("Active today",cnt(r=>now-r.last<D))+kv("Active in 30 days",cnt(r=>now-r.last<30*D))+kv("New this week",cnt(r=>now-r.first<7*D))+kv("Signed in with Google",cnt(r=>r.email))+kv("Opened only in browser",cnt(r=>!r.installed));
+  const plats={};rows.forEach(r=>plats[r.platform||"Other"]=(plats[r.platform||"Other"]||0)+1);
+  h+='<div class="muted small" style="margin:8px 0 12px">'+Object.entries(plats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+" "+v).join(" · ")+'</div>';
+  const F={all:"All",inst:"Installed",signed:"Signed in"};
+  h+='<div class="seg" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px">'+Object.keys(F).map(k=>'<button class="'+(_admFilter===k?"on":"")+'" data-act="admfilter" data-f="'+k+'">'+F[k]+'</button>').join("")+'</div>';
+  const list=rows.filter(r=>_admFilter==="inst"?r.installed:_admFilter==="signed"?!!r.email:true);
+  h+=list.length?list.map(r=>'<div class="catrow" style="align-items:flex-start"><div style="min-width:0;flex:1"><div style="font-weight:600;overflow-wrap:anywhere">'+(r.email?esc(r.email):"Anonymous · "+esc(r.id.slice(0,6)))+'</div><div class="muted small">'+esc(r.platform)+' · '+(r.installed?"installed":"browser")+' · '+(r.plan==="pro"?"Pro":"Free")+' · v'+esc(r.ver)+'</div><div class="muted small">First '+new Date(r.first).toLocaleDateString("en-IN",{day:"numeric",month:"short"})+' · '+r.opens+' opens</div></div><div class="small" style="white-space:nowrap;font-weight:600">'+agoTxt(r.last)+'</div></div>').join(""):'<div class="empty">No users here yet.</div>';
+  h+='<button class="btn block" style="margin-top:12px" data-act="admusers" data-reload="1">Refresh</button><div class="muted small" style="margin-top:10px">Each phone or browser counts once. Email shows only for people who signed in with Google. Clearing the app data or a new phone counts as a new user. No expense data is collected.</div>';
+  return h}
+
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
   if(window.__PWA)h+=accountPanel()+planPanel();
-  h+='<section class="panel morelist">'+item("intro",ICON.q,"What this app can do","A quick tour of the features")+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + fingerprint":"PIN"):"Off · ask for a PIN or fingerprint"):"")+(window.__PWA?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+(isAdmin()?item("admusers",ICON.chart,"App users","Admin only · how many people use the app"):"")+item("intro",ICON.q,"What this app can do","A quick tour of the features")+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + fingerprint":"PIN"):"Off · ask for a PIN or fingerprint"):"")+(window.__PWA?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel",can("export")?"Pick a date range. Same format as your old app":"This month on Free. Any date range on Pro")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
@@ -1963,6 +2018,8 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "admusers":adminUsersSheet(!!b.dataset.reload);break;
+    case "admfilter":{_admFilter=b.dataset.f||"all";const el=$("#admBody");if(el&&_admRows)el.innerHTML=adminUsersHtml(_admRows);break}
     case "intro":introSheet();break;
     case "install":installScreen();break;
     case "lock":lockSheet();break;
