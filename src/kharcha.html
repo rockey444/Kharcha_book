@@ -411,8 +411,9 @@ const STOP=new Set("yesterday kal parso today aaj spent spend paid pay for on ka
 function parseText(raw){
   let s=String(raw||"").trim();const out={};
   const devDigits="०१२३४५६७८९";s=s.replace(/[०-९]/g,d=>devDigits.indexOf(d));
+  s=s.replace(/(\d+(?:\.\d+)?)\s*(k|thousand|hazaa?r|हज़ार|हजार|lakh|lac|लाख)(?![a-z])/gi,(x,n,u)=>String(Math.round(parseFloat(n)*(/^(lakh|lac|लाख)$/i.test(u)?100000:1000))));
   const low=s.toLowerCase();
-  let m=low.match(/(?:rs\.?|inr|₹|rupees?)\s*([\d,]+(?:\.\d{1,2})?)/i)||low.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:rs|rupees?|rupaye|रुपये|रुपए|₹)/i)||low.match(/(?:^|\s)([\d,]*\d(?:\.\d{1,2})?)(?=\s|$)/);
+  let m=low.match(/(?:rs\.?|inr|₹|rupees?)\s*([\d,]+(?:\.\d{1,2})?)/i)||low.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:rs|rupees?|rupaye|रुपये|रुपए|₹)/i)||low.match(/(?:^|\s)([\d,]*\d(?:\.\d{1,2})?)(?=[\s?!,।]|\.(?!\d)|$)/);
   if(m)out.amount=r2(parseFloat(m[1].replace(/,/g,"")));
   const isSms=/debited|credited|a\/c|acct|account|txn|upi ref|vpa|avl bal|available bal/i.test(s);
   if(/refund|reversal|reversed|cashback/i.test(low))out.type="refund";
@@ -428,11 +429,11 @@ function parseText(raw){
   else{dm=s.match(/\b(\d{1,2})[\s-]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s-,]*(\d{2,4})?\b/i);if(dm){let y=dm[3]?+dm[3]:new Date().getFullYear();if(y<100)y+=2000;out.date=y+"-"+pad(MON.findIndex(x=>x.toLowerCase()===dm[2].toLowerCase().slice(0,3))+1)+"-"+pad(+dm[1])}}
   if(out.date>todayStr())out.date=todayStr();
   // payment method
-  const bank=(low.match(/\b(sbi|icici|hdfc|axis|kotak|yes bank|idfc|pnb|bob|au bank|indusind)\b/)||[])[1];
+  const bank=(low.replace(/[a-z0-9.\-_]+@[a-z]+/g," ").match(/\b(sbi|icici|hdfc|axis|kotak|yes bank|idfc|pnb|bob|au bank|indusind)\b/)||[])[1];
   const isCard=/credit card|card ending|card xx|card no|\bcc\b/i.test(low);const isUpi=/\bupi\b|vpa|@ok|@ybl|@paytm|@axl|@ibl/i.test(low);
   if(bank||isCard||isUpi){const B=bank?bank.toUpperCase().replace("YES BANK","Yes Bank"):"";
     let pm=isUpi&&isCard?"UPI · "+B+" credit card":isCard?B+" credit card":isUpi?(B?"UPI · "+B+(/savings|a\/c|acct/i.test(low)?" savings account":""):"UPI"):B+" account";
-    pm=pm.replace(/\s+/g," ").trim();const match=st().pms.find(p=>norm(p)===norm(pm))||st().pms.find(p=>bank&&norm(p).includes(bank)&&(isCard?/card/i.test(p):true)&&(isUpi?/upi/i.test(p):true));out.pm=match||pm}
+    pm=pm.replace(/\s+/g," ").trim();const match=st().pms.find(p=>norm(p)===norm(pm))||st().pms.find(p=>bank&&norm(p).includes(bank)&&(isCard?/card/i.test(p):!/card/i.test(p))&&(isUpi?/upi/i.test(p):true));out.pm=match||pm}
   if(/\bcash\b|नकद/i.test(low))out.pm="Cash";
   // merchant/desc
   let desc="";
@@ -698,7 +699,7 @@ function viewBudget(){
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
-const APP_VERSION="1.0.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.0.1",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -1187,6 +1188,8 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   if(fx&&!/(?:rs\.?|inr|₹)\s*[\d,]/i.test(clean)){const cur=(isNaN(parseFloat(fx[1]))?fx[1]:fx[2]).toLowerCase(),v=parseFloat((isNaN(parseFloat(fx[1]))?fx[2]:fx[1]).replace(/,/g,""));
     p.amount=r2(v*(FX[cur]||92.6));fxNote="Foreign currency: "+cur.toUpperCase()+" "+v+". The rupee amount is an estimate; correct it when the card bill comes."}
   if(!p.amount||p.amount<=0)return null;
+  /* UPI alert with no bank named in the text: the sender is the bank (the payee's @bank handle is not) */
+  if(p.pm==="UPI"){const sb=((H.from||"").toLowerCase().match(/(sbi|icici|hdfc|axis|kotak|idfc|pnb|indusind)/)||[])[1];if(sb){const B=sb.toUpperCase();p.pm=st().pms.find(x=>norm(x).includes(sb)&&/upi/i.test(x)&&!/card/i.test(x))||"UPI · "+B}}
   /* credit-card bill payments: the spends were already counted card by card, so a bill payment is only a transfer (never counted as spending) */
   if(/thank you for (?:your )?payment|payment (?:of [^.]{0,40})?(?:has been |is )?received|received (?:a |your )?payment|credited to your [^.]{0,30}credit card/i.test(all)&&/card/i.test(all))return null;
   if(/credit ?card (?:bill|dues|payment)|card ?bill|towards (?:your )?[^.]{0,30}credit card|\bcred\b|cred\.club|@cred|billdesk.*card|card ?payment/i.test(all)&&p.type!=="refund"){p.type="transfer";p.cat="cardpay";p.desc=p.desc||"Credit card bill"}
