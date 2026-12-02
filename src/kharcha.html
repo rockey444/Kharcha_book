@@ -1121,7 +1121,7 @@ let _planBusy=false;
 async function planSync(force){if(!window.__PWA||!STATS.url||!GD.on()||isAdmin()||_planBusy||!navigator.onLine)return;
   // Checked on every open and every return to the app (at most once a minute), so a change by the admin shows up at once.
   const e=curEmail(),c=srvPlan(),age=Date.now()-((c&&c.t)||0);
-  if(!force&&c&&age<60000)return;
+  if(!force&&c&&age<25000)return;
   const tok=GD.token(),key=c&&c.k;if(!tok&&!key)return;
   _planBusy=true;const was=plan();
   try{const r=tok?await statsRpc("my_plan",{p_token:tok}):await statsRpc("plan_by_key",{p_key:key});const j=await r.json().catch(()=>null);
@@ -1138,7 +1138,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.")}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.15.1",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.16.0",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
@@ -1155,6 +1155,8 @@ async function statsPing(force){if(!window.__PWA||!STATS.url||!STATS.key||_stats
   _statsBusy=false}
 function statsBoot(){if(!window.__PWA)return;try{statsId();lsSet("kb.sOpens",lsGet("kb.sOpens",0)+1)}catch(e){return}
   setTimeout(()=>{statsPing(false);planSync(false);admPendSync(false)},3000);
+  // While the app is open, re-check the plan every 30 s so a change by the admin shows up by itself.
+  setInterval(()=>{if(document.visibilityState==="visible")planSync(false)},30000);
   window.addEventListener("appinstalled",()=>setTimeout(()=>statsPing(true),1500));
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){statsPing(false);planSync(false);admPendSync(false)}})}
 // Admin read: the server checks the Google sign-in token with Google and only answers the admin's email.
@@ -1170,6 +1172,24 @@ async function adminPlans(){const at=await getToken(true);const r=await statsRpc
   lsSet("kb.admPend",{n:Object.values(m).filter(x=>x.req==="pending").length,t:Date.now()});return m}
 async function admPendSync(force){if(!isAdmin()||!STATS.url||!navigator.onLine)return;const c=lsGet("kb.admPend",null);if(!force&&c&&Date.now()-c.t<600000)return;
   if(!GD.token())return;const n0=c?c.n:0;try{await adminPlans();const n=lsGet("kb.admPend",{n:0}).n;if(n!==n0){render();if(n>n0)toast(n+(n===1?" Pro request is":" Pro requests are")+" waiting","Open",()=>adminUsersSheet(true))}}catch(e){}}
+// Admin: push notification on this phone when someone asks for Pro (sent by the server, works with the app closed).
+const PUSH_VAPID="BH7R1ai3dALEbtz2I-V6P_EM_pU9F5vC5I0FmoGejQoSvrze90U08izsZZ1wFdCG1SD07gpevYou9dgbO6QvgPM";
+function pushOk(){return window.__PWA&&"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window}
+function admPushOn(){return pushOk()&&!!lsGet("kb.admPush",false)&&Notification.permission==="granted"}
+function vapidKey(s){const p="=".repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+async function admPushSet(on){if(!isAdmin())return;
+  if(!pushOk()){toast(IS_IOS?"On iPhone, add the app to the Home Screen first (iOS 16.4 or later).":"This browser cannot show notifications.");return}
+  try{const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+    if(on){const perm=await Notification.requestPermission();if(perm!=="granted"){toast("Notifications are blocked. Allow them for Kharcha Book in phone settings.");return}
+      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vapidKey(PUSH_VAPID)})}
+    if(!sub){lsSet("kb.admPush",false);render();return}
+    const j=sub.toJSON(),at=await getToken(true);
+    const r=await statsRpc("admin_push_sub",{p_token:at,p_endpoint:j.endpoint,p_p256dh:(j.keys||{}).p256dh||"",p_auth:(j.keys||{}).auth||"",p_on:!!on});
+    if(!r.ok)throw new Error("Could not save. Try again.");
+    if(!on)await sub.unsubscribe().catch(()=>{});
+    lsSet("kb.admPush",!!on);toast(on?"Done. You will get a notification for every new Pro request.":"Pro request notifications are off on this phone.");
+    const b=$("#admBody");if(b&&_admRows)b.innerHTML=adminUsersHtml(_admRows)}
+  catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":(e.message||"Could not turn on notifications"))}}
 let _admPlans=null,_admBusy="";
 async function adminSetPlan(email,act){if(!isAdmin()||_admBusy)return;_admBusy=email;const el=$("#admBody");
   try{const at=await getToken(true);const r=await statsRpc("admin_set_plan",{p_token:at,p_email:email,p_action:act});const j=await r.json().catch(()=>null);
@@ -1187,7 +1207,9 @@ function adminUsersSheet(reload){if(!isAdmin())return;
 function admPlanSeg(email,pl){return '<div class="seg" style="grid-template-columns:1fr 1fr;width:112px;margin-top:6px"><button class="'+(pl!=="pro"?"on":"")+'" data-act="admplan" data-email="'+esc(email)+'" data-do="free">Free</button><button class="'+(pl==="pro"?"on":"")+'" data-act="admplan" data-email="'+esc(email)+'" data-do="pro">Pro</button></div>'}
 function adminPlansHtml(rows){const P=_admPlans;if(!P)return '<div class="muted small" style="margin-bottom:12px">Plans could not load. Tap Refresh.</div>';
   const all=Object.values(P),pend=all.filter(x=>x.req==="pending").sort((a,b)=>a.reqAt-b.reqAt);
-  let h='<div class="ph" style="margin-top:2px"><h2 style="font-size:16px">Pro requests'+(pend.length?' <span class="badge b-pro">'+pend.length+'</span>':'')+'</h2></div>';
+  let h=(admPushOn()?'<div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><span class="muted small">🔔 Notifications for new Pro requests are on</span><button class="btn sm ghost" data-act="admpush" data-on="0">Turn off</button></div>':
+    '<div class="banner" style="margin-bottom:12px"><span style="flex:1;min-width:160px">Get a notification on this phone when someone asks for Pro.</span><button class="btn sm primary" data-act="admpush" data-on="1">Turn on</button></div>')+
+    '<div class="ph" style="margin-top:2px"><h2 style="font-size:16px">Pro requests'+(pend.length?' <span class="badge b-pro">'+pend.length+'</span>':'')+'</h2></div>';
   h+=pend.length?pend.map(x=>'<div class="catrow" style="align-items:center;gap:8px"><div style="min-width:0;flex:1"><div style="font-weight:600;overflow-wrap:anywhere">'+esc(x.email)+'</div><div class="muted small">Asked '+agoTxt(x.reqAt)+'</div></div><button class="btn sm primary" data-act="admplan" data-email="'+esc(x.email)+'" data-do="approve"'+(_admBusy?" disabled":"")+'>Approve</button><button class="btn sm" data-act="admplan" data-email="'+esc(x.email)+'" data-do="reject"'+(_admBusy?" disabled":"")+'>Reject</button></div>').join(""):'<div class="muted small" style="margin-bottom:8px">No requests waiting.</div>';
   const pro=all.filter(x=>x.plan==="pro"),known=new Set(rows.map(r=>r.email).filter(Boolean));
   h+='<div class="muted small" style="margin:10px 0 4px">'+pro.length+' on Pro'+(pro.length?': '+pro.map(x=>esc(x.email)).join(", "):'')+'</div>';
@@ -2101,6 +2123,7 @@ document.addEventListener("click",e=>{
     case "plans":plansSheet();break;
     case "admusers":adminUsersSheet(!!b.dataset.reload);break;
     case "reqpro":requestPro();break;
+    case "admpush":admPushSet(b.dataset.on==="1");break;
     case "plancheck":getToken(true).then(()=>planSync(true)).then(()=>{const c=srvPlan();if(c&&c.req==="pending"&&plan()!=="pro")toast("Still waiting for approval.")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message));break;
     case "admplan":{const em=b.dataset.email,d=b.dataset.do;if(em&&d)adminSetPlan(em,d);break}
     case "admplanadd":{const i=$("#admPlEmail"),em=i&&i.value.trim().toLowerCase();if(!em||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){toast("Type an email first");break}adminSetPlan(em,"pro");break}
@@ -2181,11 +2204,11 @@ window.addEventListener("popstate",()=>{
   else if(l>0){_hIgn++;history.go(-l)}
   try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
-if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h==="udhaar"){udhaarSheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h==="admusers"){if(isAdmin()){S.tab="more";render();adminUsersSheet(true)}return}if(h==="udhaar"){udhaarSheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
 if(lockOn()&&!lkGrace())showLock();
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_gRet)setTimeout(()=>gAfter(_gRet),400);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="admusers"){S.tab="more";setTimeout(()=>{if(isAdmin())adminUsersSheet(true)},500)}if(_gRet)setTimeout(()=>gAfter(_gRet),400);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
