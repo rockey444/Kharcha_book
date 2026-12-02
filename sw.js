@@ -1,8 +1,9 @@
-const C="kb-a983aa041b";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png","sc-quick.png","sc-add.png","sc-income.png","sc-udhaar.png"];
+const C="kb-0c93b6c724";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png","sc-quick.png","sc-add.png","sc-income.png","sc-udhaar.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS.map(u=>new Request(u,{cache:"reload"})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!=="kb-share"&&!x.startsWith("kb-ocr")&&!x.endsWith("-fonts")).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener("push",e=>{let d={};try{d=e.data?e.data.json():{}}catch(x){d={body:e.data?e.data.text():""}}
- e.waitUntil(self.registration.showNotification(d.title||"Kharcha Book",{body:d.body||"",icon:"icon-192.png",badge:"icon-192.png",tag:d.tag||"kb-push",renotify:true,data:{url:d.url||"./"}}))});
+ const tell=d.kbPlan?self.clients.matchAll({type:"window",includeUncontrolled:true}).then(l=>l.forEach(c=>{try{c.postMessage({kbPlan:1})}catch(x){}})):Promise.resolve();
+ e.waitUntil(Promise.all([tell,self.registration.showNotification(d.title||"Kharcha Book",{body:d.body||"",icon:"icon-192.png",badge:"icon-192.png",tag:d.tag||"kb-push",renotify:true,data:{url:d.url||"./"}})]))});
 self.addEventListener("notificationclick",e=>{e.notification.close();const u=new URL((e.notification.data&&e.notification.data.url)||"./",self.registration.scope).href;
  e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(l=>{for(const c of l){if("focus" in c){try{c.postMessage({kbNav:new URL(u).hash.slice(1)})}catch(x){}return c.focus()}}return self.clients.openWindow(u)}))});
 self.addEventListener("fetch",e=>{const r=e.request;
