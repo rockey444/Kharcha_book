@@ -280,6 +280,7 @@ const PLAN_FEATURES=[
   {id:"limits",   name:"Category limits and budget",                     free:true, pro:true},
   {id:"alerts",   name:"Budget alerts at 80% and 100%",                  free:true, pro:true},
   {id:"summary",  name:"Monthly summary report",                         free:true, pro:true},
+  {id:"udhaar",   name:"Udhaar: money lent and borrowed, with reminders", free:true, pro:true},
   {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
   {id:"export",   name:"Excel export",                                   free:false,pro:true, freeNote:"This month only", proNote:"Any date range"},
   {id:"aiShot",   name:"AI help to read unclear screenshots",            free:false,pro:true, proNote:"Up to 50 a month"},
@@ -327,6 +328,7 @@ const ICON={
  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M4 20h16"/></svg>',
  trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
  wand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20L16 8M14 4v2M20 10h-2M18 6l1.5-1.5M12 6l-1-1"/></svg>',
+ swap:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4"/><path d="M3 8h13a4 4 0 0 1 4 4"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8a4 4 0 0 1-4-4"/></svg>',
  check:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
 };
 const PALETTE=["#0F7B65","#E89B1C","#3D6FD8","#C8413A","#8A5CC7","#2C9FB0","#D2649A","#7A8F2E","#B5651D","#5B6B73","#1F9D55","#A0522D","#6366B8","#C99A06"];
@@ -486,6 +488,57 @@ function summaryCard(){const cur=monthOf(todayStr()),lm=addMonths(cur,-1);if(S.a
   const x=monthSummary(lm);return '<div class="banner" style="background:var(--brand-soft)"><span style="flex:1;min-width:200px"><b>'+esc(MONL[+lm.slice(5)-1])+' summary is ready.</b> '+esc(summaryHeadline(x))+'</span><button class="btn sm primary" data-act="summary" data-m="'+lm+'">See summary</button><button class="btn sm ghost" data-act="sumhide">Hide</button></div>'}
 function summaryNotifyOnce(){const cur=monthOf(todayStr()),lm=addMonths(cur,-1);if(lsGet("kb.sumNote","")===lm||!S.monthsLoaded)return;lsSet("kb.sumNote",lm);
   if(+todayStr().slice(8)>10||!monthHasData(lm)||lsGet("kb.sumSeen","")===lm)return;sysNotify(MONL[+lm.slice(5)-1]+" summary",summaryHeadline(monthSummary(lm)),"kb-summary","./#summary")}
+/* ---------------- udhaar: money lent and borrowed ---------------- */
+const udNum=v=>r2(parseFloat(String(v).replace(/[,₹\s]/g,"")));
+function udList(){const u=st().udhaar||{};return Object.values(u).filter(x=>x&&!x.removed)}
+function udPaid(x){return r2(Object.values(x.pays||{}).reduce((a,p)=>a+(+p.amount||0),0))}
+function udLeft(x){return x.done?0:Math.max(0,r2((+x.amount||0)-udPaid(x)))}
+function udOpen(){return udList().filter(x=>udLeft(x)>0)}
+function udTotals(){let get=0,pay=0,ng=new Set(),np=new Set();for(const x of udOpen()){const l=udLeft(x);if(x.dir==="took"){pay+=l;np.add(norm(x.person))}else{get+=l;ng.add(norm(x.person))}}return {get:r2(get),pay:r2(pay),ng:ng.size,np:np.size}}
+function udDue(){const t=todayStr();return udOpen().filter(x=>x.due&&x.due<=t).sort((a,b)=>a.due<b.due?-1:1)}
+function udStatus(x){if(!udLeft(x))return '<span class="pill p-paid">Settled</span>';if(!x.due)return "";const t=todayStr();return x.due<t?'<span class="pill p-late">Overdue '+dShort(x.due)+'</span>':x.due===t?'<span class="pill p-late">Due today</span>':'<span class="pill p-due">Due '+dShort(x.due)+'</span>'}
+function udRow(x){const l=udLeft(x),paid=udPaid(x);const gave=x.dir!=="took";
+  return '<button class="tx" data-act="udedit" data-id="'+esc(x.id)+'"><span class="av" style="background:'+(gave?"var(--good)":"var(--bad)")+'">'+esc((x.person||"?").trim().charAt(0).toUpperCase())+'</span><span class="mid"><span class="t1" style="display:block">'+esc(x.person)+' '+udStatus(x)+'</span><span class="t2" style="display:block">'+(gave?"You gave ":"You took ")+inr(x.amount)+' · '+dShort(x.date)+(paid&&l?' · '+inr(paid)+' returned':'')+(x.note?' · '+esc(x.note):'')+'</span></span><span class="amt num '+(gave?"in":"")+'">'+(l?inr(l):'<span class="muted">✓</span>')+'</span></button>'}
+function udhaarSheet(showDone){const T=udTotals();const all=udList().sort((a,b)=>(udLeft(b)>0)-(udLeft(a)>0)||(a.due||"9")<(b.due||"9")?-1:1);
+  const open=all.filter(x=>udLeft(x)>0),done=all.filter(x=>!udLeft(x));
+  const byDate=(a,b)=>((a.due||"9999")<(b.due||"9999")?-1:(a.due||"9999")>(b.due||"9999")?1:a.date<b.date?1:-1);
+  let h='<div class="shead"><h3>Udhaar</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:10px">Money you lent to people or borrowed from them. Kept separate, so it does not change your spending.</div>'+
+   '<div class="grid2" style="margin-bottom:12px"><div class="stat"><div class="k">To get back</div><div class="v num pos">'+inr(T.get)+'</div><div class="s">'+(T.ng?"from "+T.ng+(T.ng>1?" people":" person"):"Nothing pending")+'</div></div><div class="stat"><div class="k">To pay back</div><div class="v num '+(T.pay?"neg":"")+'">'+inr(T.pay)+'</div><div class="s">'+(T.np?"to "+T.np+(T.np>1?" people":" person"):"Nothing pending")+'</div></div></div>'+
+   '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn primary" style="flex:1" data-act="udnew" data-dir="gave">+ I gave money</button><button class="btn" style="flex:1" data-act="udnew" data-dir="took">+ I took money</button></div>';
+  h+=open.length?open.sort(byDate).map(udRow).join(""):'<div class="empty">No pending udhaar. Add one when you lend or borrow money.</div>';
+  if(done.length)h+=showDone?'<div class="flabel" style="margin:14px 0 4px">Settled</div>'+done.map(udRow).join(""):'<button class="btn sm ghost block" style="margin-top:10px" data-act="udhaar" data-done="1">Show '+done.length+' settled</button>';
+  openSheet(h)}
+function udText(x){const l=udLeft(x);return x.dir==="took"?"":"Hi "+x.person+", a gentle reminder about the "+inr(l)+(l<x.amount?" still pending from the "+inr(x.amount):"")+" I gave you on "+dShort(x.date)+". Please return it when you can. Thanks!"}
+function udEditSheet(id,dir){const ex=(st().udhaar||{})[id];const x=Object.assign({id:uid(),person:"",dir:dir||"gave",amount:"",date:todayStr(),due:"",note:"",pays:{},done:false,createdAt:Date.now()},ex||{});const isNew=!ex;
+  const names=[...new Set(udList().map(u=>u.person).filter(Boolean))];const l=udLeft(x),paid=udPaid(x);
+  let h='<div class="shead"><h3>'+(isNew?"New udhaar":esc(x.person))+'</h3>'+closeBtn+'</div>';
+  if(!isNew)h+='<div class="banner" style="background:'+(l?"var(--surface-2)":"var(--good-soft)")+';margin-bottom:12px"><span style="flex:1">'+(l?(x.dir==="took"?"You still owe <b>"+inr(l)+"</b>":"<b>"+inr(l)+"</b> still to get back")+(paid?" · "+inr(paid)+" returned so far":""):"Settled. All "+inr(x.amount)+" is back.")+'</span></div>'+
+   (l?'<div class="row" style="gap:8px;margin-bottom:12px">'+(x.dir!=="took"?'<button type="button" class="btn sm" style="flex:1" data-act="udremind" data-id="'+esc(x.id)+'">Send reminder</button>':'')+'<button type="button" class="btn sm" style="flex:1" data-act="udpart" data-id="'+esc(x.id)+'">Part '+(x.dir==="took"?"paid":"returned")+'</button><button type="button" class="btn sm primary" style="flex:1" data-act="udsettle" data-id="'+esc(x.id)+'">Fully '+(x.dir==="took"?"paid":"returned")+'</button></div>':'<button type="button" class="btn sm block" style="margin-bottom:12px" data-act="udreopen" data-id="'+esc(x.id)+'">Not settled? Reopen</button>')+
+   (paid?'<div class="flabel" style="margin-bottom:4px">Returned</div>'+Object.values(x.pays).sort((a,b)=>a.date<b.date?-1:1).map(p=>'<div class="kv"><span>'+dShort(p.date)+'</span><span class="num">'+inr(p.amount)+' <button type="button" class="link" data-act="udpdel" data-id="'+esc(x.id)+'" data-p="'+esc(p.id)+'" aria-label="Remove">✕</button></span></div>').join("")+'<div style="height:12px"></div>':'');
+  h+='<form id="udf"><div class="seg" id="udd" style="grid-template-columns:1fr 1fr"><button type="button" data-d="gave" class="'+(x.dir!=="took"?"on":"")+'">I gave</button><button type="button" data-d="took" class="'+(x.dir==="took"?"on":"")+'">I took</button></div>'+
+   '<div class="field"><label for="udp">Person</label><input class="inp" id="udp" list="udnames" value="'+esc(x.person)+'" placeholder="Name" required autocomplete="off"><datalist id="udnames">'+names.map(n=>'<option value="'+esc(n)+'">').join("")+'</datalist></div>'+
+   '<div class="grid2"><div class="field"><label for="uda">Amount (₹)</label><input class="inp num" id="uda" inputmode="decimal" value="'+esc(x.amount)+'" required></div><div class="field"><label for="udt">Date</label><input class="inp" type="date" id="udt" value="'+esc(x.date)+'"></div></div>'+
+   '<div class="field"><label for="udu">Remind me on (optional)</label><input class="inp" type="date" id="udu" value="'+esc(x.due||"")+'"></div>'+
+   '<div class="field"><label for="udn">Note (optional)</label><input class="inp" id="udn" value="'+esc(x.note||"")+'" placeholder="e.g. for train tickets"></div>'+
+   '<div class="row" style="flex-wrap:nowrap">'+(isNew?"":'<button type="button" class="btn danger" id="uddel" aria-label="Delete">'+ICON.trash+'</button>')+'<button class="btn primary block" style="flex:1">Save</button></div></form>';
+  openSheet(h,sh=>{let d=x.dir;sh.querySelectorAll("#udd button").forEach(b=>b.onclick=()=>{d=b.dataset.d;sh.querySelectorAll("#udd button").forEach(y=>y.classList.toggle("on",y===b))});
+    if(isNew)setTimeout(()=>{try{$("#udp").focus()}catch(e){}},50);
+    $("#udf").onsubmit=e=>{e.preventDefault();const a=udNum($("#uda").value);const pn=$("#udp").value.trim();if(!pn){toast("Enter a name");return}if(!(a>0)){toast("Enter an amount");return}
+      const nx=Object.assign({},x,{person:pn,dir:d,amount:a,date:$("#udt").value||todayStr(),due:$("#udu").value||"",note:$("#udn").value.trim(),updatedAt:Date.now()});
+      saveSettings(s=>{s.udhaar=s.udhaar||{};s.udhaar[nx.id]=nx});lsSet("kb.udNote",Object.assign(lsGet("kb.udNote",{})||{},{[nx.id]:""}));toast(isNew?"Udhaar added":"Saved");udhaarSheet()};
+    const del=$("#uddel");if(del)del.onclick=()=>{saveSettings(s=>{if(s.udhaar&&s.udhaar[x.id])s.udhaar[x.id].removed=true});toast("Udhaar deleted","Undo",()=>saveSettings(s=>{if(s.udhaar&&s.udhaar[x.id])delete s.udhaar[x.id].removed}));udhaarSheet()}})}
+function udPartSheet(id){const x=(st().udhaar||{})[id];if(!x)return;const l=udLeft(x);
+  openSheet('<div class="shead"><h3>'+(x.dir==="took"?"Part paid to ":"Part returned by ")+esc(x.person)+'</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:10px">'+inr(l)+' pending.</div><form id="upf"><div class="grid2"><div class="field"><label for="upa">Amount (₹)</label><input class="inp num" id="upa" inputmode="decimal" required></div><div class="field"><label for="upd">Date</label><input class="inp" type="date" id="upd" value="'+todayStr()+'"></div></div><button class="btn primary block">Save</button></form>',()=>{
+    setTimeout(()=>{try{$("#upa").focus()}catch(e){}},50);
+    $("#upf").onsubmit=e=>{e.preventDefault();const a=udNum($("#upa").value);if(!(a>0)){toast("Enter an amount");return}const pid=uid();
+      saveSettings(s=>{const u=s.udhaar[id];u.pays=Object.assign({},u.pays,{[pid]:{id:pid,date:$("#upd").value||todayStr(),amount:Math.min(a,l)}});u.updatedAt=Date.now()});toast(a>=l?"Fully settled":inr(Math.min(a,l))+" noted · "+inr(r2(l-a))+" pending");udEditSheet(id)}})}
+function udNotifyDue(){if(!S.monthsLoaded&&!S.settingsLoaded)return;const t=todayStr();const sent=lsGet("kb.udNote",{})||{};const due=udDue().filter(x=>sent[x.id]!==t);if(!due.length)return;
+  for(const x of due)sent[x.id]=t;lsSet("kb.udNote",sent);
+  const line=x=>x.dir==="took"?"Pay "+x.person+" "+inr(udLeft(x)):x.person+" owes you "+inr(udLeft(x));
+  sysNotify(due.length===1?"Udhaar reminder":"Udhaar reminders: "+due.length,due.slice(0,4).map(line).join(" · "),"kb-udhaar","./#udhaar")}
+function udhaarPanel(){const o=udOpen();if(!o.length)return "";const T=udTotals();const due=udDue();
+  return '<section class="panel"><div class="ph"><h2>Udhaar</h2><button class="link" data-act="udhaar">Open</button></div><div class="kv"><span>To get back</span><b class="num pos">'+inr(T.get)+'</b></div><div class="kv"><span>To pay back</span><b class="num '+(T.pay?"neg":"")+'">'+inr(T.pay)+'</b></div>'+
+   (due.length?'<div style="margin-top:6px">'+due.slice(0,3).map(udRow).join("")+'</div>':'')+'</section>'}
 function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
   '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
   '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
@@ -724,6 +777,7 @@ function viewHome(){
   h+='</section>';
   // insights
   if(!S.all)h+=insightsPanel();
+  h+=udhaarPanel();
   // pace + heatmap
   if(!S.all){h+='<section class="panel"><div class="ph"><h2>Spending pace</h2><span class="muted small">cumulative, day by day</span></div>'+paceChart(S.month)+'</section>';
     h+='<section class="panel"><div class="ph"><h2>Daily calendar</h2><span class="muted small">How much you spent each day</span></div>'+heatmap(S.month)+'</section>'}
@@ -846,13 +900,13 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.6.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.7.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
   if(window.__PWA)h+=accountPanel()+planPanel();
-  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel",can("export")?"Pick a date range. Same format as your old app":"This month on Free. Any date range on Pro")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
@@ -1267,7 +1321,7 @@ async function importSeed(){if(!S.seed)return;const rows=S.seed.rows||[];const {
   toast("Bringing in "+txs.length+" entries…");const r=await importTxs(txs,newCats,pms);
   if(S.seed.settings&&!S.settings){} toast(r.added+" entries added"+(r.skipped?", "+r.skipped+" already here":""));}
 async function restoreData(data){if(!data||!data.kharchaBook)throw new Error("Not a Kharcha Book backup");
-  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
+  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(data.settings.udhaar)s.udhaar=Object.assign({},data.settings.udhaar,s.udhaar);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
   const have=new Set(txList().map(t=>t.id));const txs=(data.transactions||[]).filter(t=>t&&t.id&&!have.has(t.id));if(txs.length)await writeTxs(txs);return txs.length}
 function importSheet(){openSheet('<div class="shead"><h3>Import or restore</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Pick an Excel file exported from My Expenses or from this app, a CSV with Date, Description, Amount columns, or a full backup (.json). Entries already here are skipped.</div><input type="file" id="impf" accept=".xlsx,.xls,.csv,.json" class="inp" style="padding:10px;height:auto">'+(window.__PWA?'<button class="btn block" style="margin-top:10px" data-act="drive">Restore from Google Drive</button>':"")+'<div id="impres" style="margin-top:12px"></div>',()=>{
   $("#impf").onchange=async e=>{const f=e.target.files[0];if(!f)return;const out=$("#impres");out.innerHTML='<div class="muted">Reading '+esc(f.name)+'…</div>';
@@ -1719,6 +1773,14 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "udhaar":udhaarSheet(!!b.dataset.done);break;
+    case "udnew":udEditSheet(null,b.dataset.dir);break;
+    case "udedit":udEditSheet(id);break;
+    case "udpart":udPartSheet(id);break;
+    case "udsettle":saveSettings(s=>{s.udhaar[id].done=true;s.udhaar[id].doneAt=todayStr();s.udhaar[id].updatedAt=Date.now()});toast("Marked settled");udEditSheet(id);break;
+    case "udreopen":saveSettings(s=>{const u=s.udhaar[id];u.done=false;delete u.doneAt;if(udLeft(u)<=0)u.pays={};u.updatedAt=Date.now()});udEditSheet(id);break;
+    case "udpdel":saveSettings(s=>{const u=s.udhaar[id];const p=Object.assign({},u.pays);delete p[b.dataset.p];u.pays=p;u.updatedAt=Date.now()});udEditSheet(id);break;
+    case "udremind":{const x=(st().udhaar||{})[id];if(!x)break;const t=udText(x);if(navigator.share)navigator.share({text:t}).catch(()=>{});else window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank","noopener");break}
     case "summary":case "sumgo":summarySheet(b.dataset.m);break;
     case "sumhide":lsSet("kb.sumSeen",addMonths(monthOf(todayStr()),-1));render();break;
     case "sumopen":closeSheet();S.all=false;S.month=b.dataset.m;S.tab="home";try{history.replaceState(history.state,"","#home")}catch(err){}render();window.scrollTo(0,0);break;
@@ -1764,10 +1826,10 @@ window.addEventListener("popstate",()=>{
   else if(l>0){_hIgn++;history.go(-l)}
   try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
-if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h==="udhaar"){udhaarSheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
