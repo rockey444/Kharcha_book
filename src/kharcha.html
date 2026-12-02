@@ -699,7 +699,7 @@ function viewBudget(){
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
-const APP_VERSION="1.1.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.2.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -771,12 +771,55 @@ function addFlow(type){txSheet({type:type||"expense"},true,window.__PWA?'<button
 
 /* ---------- add from a payment screenshot (Claude reads the image) ---------- */
 const SHOT_SYS="You read screenshots of Indian payment apps (Google Pay, PhonePe, Paytm, BHIM, bank apps, card or SMS screens). Return ONLY one JSON object, no other text: {\"is_payment\":true|false,\"status\":\"success|failed|pending\",\"direction\":\"paid|received|refund\",\"amount\":number in INR without commas,\"payee\":\"person or shop the money went to (or came from, if received)\",\"upi_id\":\"\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"app\":\"Google Pay, PhonePe, ...\",\"bank\":\"the user's own bank or card issuer, e.g. SBI, ICICI, HDFC\",\"last4\":\"user's account or card last digits\",\"is_card\":true|false,\"txn_id\":\"UPI transaction ID or reference\",\"note\":\"any message on the payment\",\"category_hint\":\"food, fuel, shopping, rent, medicine, travel... if obvious, else empty\"}. Use empty strings when something is not shown. If several payments are shown, use the most prominent one. Dates on screen like '2 Dec 2026, 1:15 pm' must become 2026-12-02 and 13:15.";
-async function shotPrep(file){const url=URL.createObjectURL(file);try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error("Could not open the image"));i.src=url});
-  const k=Math.min(1,1568/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
-  return c.toDataURL("image/jpeg",0.88).split(",")[1]}finally{URL.revokeObjectURL(url)}}
-async function shotRead(file){const b64=await shotPrep(file);const client=await claudeClient();
-  const m=await client.messages.create({model:lsGet("kb.model","claude-opus-5-5"),max_tokens:1000,system:SHOT_SYS,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},{type:"text",text:"Read this payment screenshot. Today is "+todayStr()+"."}]}]});
+async function shotRead(img,hint){const b64=shotCanvas(img,1000,false).toDataURL("image/jpeg",0.85).split(",")[1];const client=await claudeClient();
+  const m=await client.messages.create({model:"claude-haiku-5-5",max_tokens:600,system:SHOT_SYS,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},{type:"text",text:"Read this payment screenshot. Today is "+todayStr()+"."+(hint?"\nText found on the phone (may have OCR mistakes, the rupee sign is often misread):\n"+hint.slice(0,1500):"")}]}]});
   const txt=(m.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("");const j=txt.match(/\{[\s\S]*\}/);if(!j)throw new Error("Could not read the screenshot");return JSON.parse(j[0])}
+/* free, on-phone reading first (Tesseract OCR); Claude Haiku only when unsure */
+function shotImg(file){const url=URL.createObjectURL(file);return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error("Could not open the image"));i.src=url}).finally(()=>setTimeout(()=>URL.revokeObjectURL(url),1000))}
+function shotCanvas(img,max,ocr){const k=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  if(ocr){const d=g.getImageData(0,0,c.width,c.height),a=d.data;let sum=0;for(let i=0;i<a.length;i+=4)sum+=a[i]*.3+a[i+1]*.59+a[i+2]*.11;const dark=sum/(a.length/4)<110;
+    for(let i=0;i<a.length;i+=4){let y=a[i]*.3+a[i+1]*.59+a[i+2]*.11;if(dark)y=255-y;a[i]=a[i+1]=a[i+2]=y}g.putImageData(d,0,0)}
+  return c}
+let _tessP=null;
+function loadTess(){if(window.Tesseract)return Promise.resolve();if(!_tessP)_tessP=new Promise((res,rej)=>{const s=document.createElement("script");s.src="ocr/tesseract.min.js";s.onload=res;s.onerror=()=>{_tessP=null;rej(new Error("ocr_load"))};document.head.appendChild(s)});return _tessP}
+async function shotOcr(img){await loadTess();const w=await Tesseract.createWorker("eng",1,{workerPath:"ocr/worker.min.js",corePath:"ocr/",langPath:"ocr/",gzip:true,workerBlobURL:false});
+  try{const r=await w.recognize(shotCanvas(img,1600,true));return r.data.lines.map(l=>({t:l.text.replace(/\s+/g," ").trim(),h:l.bbox.y1-l.bbox.y0})).filter(l=>l.t)}finally{w.terminate()}}
+const MONS=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function shotParse(lines){
+  const txt=lines.map(l=>l.t).join("\n"),low=txt.toLowerCase(),d={is_payment:false,status:"success",direction:"paid",amount:0,payee:"",upi_id:"",date:"",time:"",app:"",bank:"",last4:"",is_card:false,txn_id:"",note:"",category_hint:""};
+  if(/\bfailed\b|declined|unsuccessful/.test(low))d.status="failed";else if(/\bpending\b|processing/.test(low))d.status="pending";
+  if(/received from|money received|credited to/.test(low))d.direction="received";else if(/\brefund/.test(low))d.direction="refund";
+  d.app=/google transaction id|g ?pay/.test(low)?"Google Pay":/phonepe|transfer details/.test(low)?"PhonePe":/paytm|paid successfully/.test(low)?"Paytm":/bhim/.test(low)?"BHIM":"payment app";
+  /* amount: the biggest text on screen, or a number behind a rupee sign (OCR often reads ₹ as F, %, = or ]) */
+  const AMT=/^(?:₹|rs\.?|inr|[f%=\]\[¥z?])?\s?(\d{1,3}(?:,\d{2})*,\d{3}|\d+)(\.\d{1,2})?$/i,grp=s=>/^(\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3})(\.\d{1,2})?$/.test(s);
+  const hs=lines.map(l=>l.h).sort((a,b)=>a-b),med=hs[Math.floor(hs.length/2)]||1;let amt=0,sure=false;
+  const big=lines.filter(l=>l.h>=med*1.6&&/\d/.test(l.t)).sort((a,b)=>b.h-a.h)[0];
+  if(big){const m=big.t.replace(/\s/g," ").match(AMT);if(m){amt=parseFloat((m[1]+(m[2]||"")).replace(/,/g,""));const pre=/^\D/.test(big.t);const raw=m[1]+(m[2]||"");
+    sure=pre||!(/^[27]/.test(raw)&&raw.length>1&&grp(raw.slice(1)))}}
+  const sym=[...txt.matchAll(/(?:^|\s)(?:₹|rs\.?|inr|[F%=\]\[¥])\s?(\d{1,3}(?:,\d{2})*,\d{3}|\d+)(\.\d{1,2})?(?=\s|$)/gi)].map(m=>parseFloat((m[1]+(m[2]||"")).replace(/,/g,""))).filter(x=>x>0);
+  if(amt&&!sure&&sym.includes(amt))sure=true;
+  if(amt&&!sure&&big){const raw=String(big.t.match(/[\d,.]+/)[0]),alt=parseFloat(raw.slice(1).replace(/,/g,""));if(alt>0&&sym.includes(alt)){amt=alt;sure=true}}
+  if(!amt&&sym.length){const u=[...new Set(sym)];amt=sym[0];sure=u.length===1}
+  d.amount=amt;d.is_payment=amt>0;
+  /* who */
+  const strip=s=>s.replace(/\s+(?:₹|rs\.?|inr|[F%=\]\[¥])\s?[\d,]+(?:\.\d{1,2})?$/i,"").replace(/[^A-Za-z0-9&.' \-]/g,"").trim();
+  for(let i=0;i<lines.length&&!d.payee;i++){const t=lines[i].t;let m=t.match(d.direction==="received"?/^(?:received from|from)[:\s]+(.{2,})$/i:/^(?:paid to|sent to|to)[:\s]+(.{2,})$/i);
+    if(m)d.payee=strip(m[1]);else if(/^(paid to|sent to|paid successfully to|received from|money sent to)$/i.test(t)&&lines[i+1])d.payee=strip(lines[i+1].t)}
+  for(let i=0;i<lines.length&&!d.upi_id;i++){const u=lines[i].t.match(/\b[a-z0-9.\-_]{3,}@[a-z]{2,}\b/i);if(u&&!/^from\b/i.test(lines[i].t)&&!(i>0&&/^from\b/i.test(lines[i-1].t)&&d.direction==="paid"))d.upi_id=u[0]}
+  /* when */
+  let m=low.match(/(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,?\s*(\d{4})/)||null,y,mo,da;
+  if(m){da=+m[1];mo=MONS.indexOf(m[2])+1;y=+m[3]}else if((m=low.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*(\d{1,2}),?\s*(\d{4})/))){mo=MONS.indexOf(m[1])+1;da=+m[2];y=+m[3]}
+  else if((m=low.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})\b/))){da=+m[1];mo=+m[2];y=+m[3];if(y<100)y+=2000}
+  if(y&&mo>=1&&mo<=12&&da>=1&&da<=31)d.date=y+"-"+pad(mo)+"-"+pad(da);
+  const tm=low.match(/\b(\d{1,2}):(\d{2})\s*(am|pm)?/);if(tm){let h=+tm[1];if(tm[3]==="pm"&&h<12)h+=12;if(tm[3]==="am"&&h===12)h=0;d.time=pad(h)+":"+tm[2]}
+  /* refs and bank */
+  const rr=txt.match(/(?:utr|upi ref\.?(?:\s*no\.?)?|upi transaction id|rrn|ref(?:erence)? no\.?)[:\s]*\n?\s*(\d{12})\b/i)||txt.match(/(?:^|\s)(\d{12})(?=\s|$)/m);if(rr)d.txn_id=rr[1];
+  const bl=lines.find(l=>/state bank|\bsbi\b|icici|hdfc|axis|kotak|idfc|punjab national|\bpnb\b|indusind|yes bank|bank of baroda/i.test(l.t));
+  if(bl){d.bank=(bl.t.match(/state bank|\bsbi\b|icici|hdfc|axis|kotak|idfc|punjab national|\bpnb\b|indusind|yes bank|bank of baroda/i)||[""])[0];d.is_card=/card/i.test(bl.t)}
+  const l4=txt.match(/(?:[*•#xX]{2,}|-)\s?(\d{4})\b/);if(l4)d.last4=l4[1];
+  d.category_hint="";
+  d._sure=!!(d.is_payment&&sure&&d.payee&&d.payee.length>=2&&d.date);
+  return d}
 function shotToTx(d){
   const amount=r2(parseFloat(String(d.amount==null?"":d.amount).replace(/[,₹\s]/g,"")));if(!(amount>0))return null;
   const type=d.direction==="received"?"income":d.direction==="refund"?"refund":"expense";
@@ -800,15 +843,21 @@ function shotToTx(d){
   if(near){t.status="review";t.notes+=" · maybe already added on "+dShort(near.date)+" ("+near.desc+")"}
   return t}
 async function addFromShot(file){
-  if(!lsGet("kb.apiKey","")){toast("Add your Claude API key in More → Claude AI to read screenshots");return}
-  toast("Reading screenshot…");
-  try{const d=await shotRead(file);
+  toast("Reading screenshot on your phone…");
+  try{const img=await shotImg(file);let d=null,how="";let lines=[];
+    try{lines=await shotOcr(img);d=shotParse(lines);how="phone"}catch(e){d=null}
+    if(!d||!d._sure){
+      if(lsGet("kb.apiKey","")&&navigator.onLine!==false){toast("Not sure about some details, asking Claude Haiku…");try{d=await shotRead(img,lines.map(l=>l.t).join("\n"));how="claude"}catch(e){if(!d||!d.is_payment)throw e}}
+      else if(d&&d.is_payment){d.status=d.status==="success"?"pending_check":d.status}
+      else{toast(lsGet("kb.apiKey","")?"Could not read this screenshot":"Could not read this screenshot on the phone. Add a Claude API key in More → Claude AI for harder ones.");return}}
     if(!d||d.is_payment===false){toast("This doesn't look like a payment screenshot");return}
     if(d.status==="failed"){toast("This payment failed, so nothing was added");return}
     const t=shotToTx(d);if(!t){toast("No amount found in the screenshot");return}
     if(t.dup){toast("Already added on "+dShort(t.dup.date));txSheet(t.dup,false);return}
+    t.notes=t.notes.replace(/^From (.+?) screenshot/,"From $1 screenshot ("+(how==="claude"?"read by Claude Haiku":"read on phone, free")+")");
+    if(d.status==="pending_check"){t.status="review";t.notes+=" · please check the details"}
     await writeTxs([t]);
-    toast((t.status==="review"?"Added to review: ":"Added ")+inr(t.amount)+" · "+t.desc,"Undo",()=>{closeSheet();writeTxs([Object.assign({},t,{deleted:true,delAt:Date.now()})])});
+    toast((t.status==="review"?"Added to review: ":"Added ")+inr(t.amount)+" · "+t.desc+(how==="claude"?" (Claude)":" (free)"),"Undo",()=>{closeSheet();writeTxs([Object.assign({},t,{deleted:true,delAt:Date.now()})])});
     txSheet(t,false);
   }catch(e){toast(e&&/screenshot|image/i.test(e.message||"")?e.message:aiErr(e))}}
 function pickShot(){const i=document.createElement("input");i.type="file";i.accept="image/*";i.onchange=()=>{const f=i.files&&i.files[0];if(f){closeSheet();addFromShot(f)}};i.click()}
@@ -944,7 +993,7 @@ function askSheet(){
 }
 function aiKeySheet(){const key=lsGet("kb.apiKey","");const model=lsGet("kb.model","claude-opus-5-5");
   openSheet('<div class="shead"><h3>Claude AI</h3>'+closeBtn+'</div>'+(SAMPLE?'<div class="banner" style="background:var(--good-soft)">Claude is already on here through your Claude account. No key needed.</div>':
-  '<div class="muted small" style="margin-bottom:12px">Enter your Anthropic API key to get Claude\'s view in "Should I spend?". The key stays only on this phone and is sent straight to Anthropic.<br><br><b>How to get a key:</b> sign in at console.anthropic.com → add a little credit in Billing ($5 is enough) → API keys → Create key → paste it here. Each question costs about ₹1–3.</div>'+
+  '<div class="muted small" style="margin-bottom:12px">Enter your Anthropic API key to get Claude\'s view in "Should I spend?". The key stays only on this phone and is sent straight to Anthropic.<br><br><b>How to get a key:</b> sign in at console.anthropic.com → add a little credit in Billing ($5 is enough) → API keys → Create key → paste it here. Each question costs about ₹1–3. Payment screenshots are read free on the phone; only unclear ones go to Claude Haiku (well under ₹1 each).</div>'+
   '<div class="field"><label for="akey">API key</label><input class="inp" id="akey" type="password" autocomplete="off" placeholder="sk-ant-…" value="'+esc(key)+'"></div>'+
   '<div class="field"><label for="amodel">Model</label><select class="inp" id="amodel">'+[["claude-opus-5-5","Claude Opus 5.5 (best reasoning)"],["claude-sonnet-5-5","Claude Sonnet 5.5 (cheaper, faster)"],["claude-haiku-5-5","Claude Haiku 5.5 (cheapest)"]].map(([v,l])=>'<option value="'+v+'"'+(v===model?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
   '<div class="row" style="flex-wrap:nowrap">'+(key?'<button class="btn" id="kdel">Remove</button>':"")+'<button class="btn" id="ktest">Test</button><button class="btn primary block" id="ksave" style="flex:1">Save</button></div><div id="kres" style="margin-top:10px"></div>'),()=>{
