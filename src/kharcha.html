@@ -279,6 +279,7 @@ const PLAN_FEATURES=[
   {id:"backup",   name:"Automatic backup to your Google Drive",          free:true, pro:true},
   {id:"limits",   name:"Category limits and budget",                     free:true, pro:true},
   {id:"alerts",   name:"Budget alerts at 80% and 100%",                  free:true, pro:true},
+  {id:"summary",  name:"Monthly summary report",                         free:true, pro:true},
   {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
   {id:"export",   name:"Excel export",                                   free:false,pro:true, freeNote:"This month only", proNote:"Any date range"},
   {id:"aiShot",   name:"AI help to read unclear screenshots",            free:false,pro:true, proNote:"Up to 50 a month"},
@@ -442,6 +443,49 @@ function budgetAlerts(){if(!S.monthsLoaded||!alertsOn())return [];
   sysNotify(title,body,"kb-budget","./#budget");
   toast(title+". "+(hits.length===1?alertLine(hits[0]):body),"See",()=>{S.tab="budget";try{history.replaceState(history.state,"","#budget")}catch(e){}render();window.scrollTo(0,0)});
   return hits}
+/* ---------------- monthly summary ---------------- */
+function monthHasData(m){return monthTx(m).some(t=>posted(t)&&(t.type==="expense"||t.type==="income"))}
+function monthSummary(m){const pm=addMonths(m,-1);const list=monthTx(m);const s=sums(list),ps=sums(monthTx(pm));
+  const now=byCat(list),prev=byCat(monthTx(pm));const pmHas=monthHasData(pm);
+  const cat3=now.slice(0,3).map(r=>{const p=prev.find(x=>x.id===r.id);return {id:r.id,v:r.v,pv:p?p.v:0}});
+  let up=null,down=null;if(pmHas){const ids=new Set([...now.map(x=>x.id),...prev.map(x=>x.id)]);for(const id of ids){const v=(now.find(x=>x.id===id)||{v:0}).v,pv=(prev.find(x=>x.id===id)||{v:0}).v,d=r2(v-pv);if(d>0&&(!up||d>up.d))up={id,d,v,pv};if(d<0&&(!down||d<down.d))down={id,d,v,pv}}}
+  const exps=list.filter(t=>posted(t)&&t.type==="expense");const big=exps.slice().sort((a,b)=>b.amount-a.amount)[0]||null;
+  const pl={};for(const t of exps){const k=(t.desc||"").split("·")[0].trim()||cat(t.cat).name;pl[k]=(pl[k]||0)+t.amount}const place=Object.entries(pl).sort((a,b)=>b[1]-a[1])[0]||null;
+  const lim=+st().budget.monthly||0;const over=cats("expense").filter(c=>{const L=catLimit(m,c.id).total;return L&&(now.find(x=>x.id===c.id)||{v:0}).v>L}).map(c=>c.name);
+  const t=todayStr(),cur=monthOf(t);const days=m===cur?+t.slice(8):daysIn(m);
+  return {m,pm,s,ps,pmHas,pct:pmHas&&ps.net>0?Math.round((s.net-ps.net)/ps.net*100):null,cat3,up,down,big,place,lim,over,n:exps.length,avg:days?s.net/days:0,saved:r2(s.inc-s.net),partial:m===cur}}
+function summaryHeadline(x){const M=MONL[+x.m.slice(5)-1],P=MONL[+x.pm.slice(5)-1];
+  let h="You spent "+inr(Math.round(x.s.net))+" in "+M+(x.partial?" so far":"");
+  if(x.pct!=null&&!x.partial)h+=x.pct===0?", the same as "+P:", "+Math.abs(x.pct)+"% "+(x.pct>0?"more":"less")+" than "+P;
+  h+=".";if(x.cat3[0])h+=" Most went to "+cat(x.cat3[0].id).name+".";return h}
+function summaryText(x){const L=[mLabel(x.m)+" summary · Kharcha Book",summaryHeadline(x)];
+  if(x.cat3.length)L.push("Top: "+x.cat3.map(r=>cat(r.id).name+" "+inr(Math.round(r.v))).join(", "));
+  if(x.up)L.push("Biggest rise: "+cat(x.up.id).name+" +"+inr(Math.round(x.up.d)));
+  if(x.s.inc>0)L.push("Income "+inr(Math.round(x.s.inc))+", saved "+inr(Math.round(x.saved)));return L.join("\n")}
+function summarySheet(m){m=m||addMonths(monthOf(todayStr()),-1);const x=monthSummary(m);const P=MON[+x.pm.slice(5)-1];
+  const chg=(v,pv)=>{if(!x.pmHas)return "";const d=r2(v-pv);if(Math.abs(d)<1)return '<span class="muted small">same as '+P+'</span>';return '<span class="small" style="color:var('+(d>0?"--bad":"--good")+');font-weight:600">'+(d>0?"▲ ":"▼ ")+inr(Math.abs(Math.round(d)))+'</span>'};
+  let h='<div class="shead"><h3>'+esc(mLabel(m))+' summary</h3>'+closeBtn+'</div>'+
+   '<div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="btn sm" data-act="sumgo" data-m="'+addMonths(m,-1)+'">'+ICON.left+MON[+addMonths(m,-1).slice(5)-1]+'</button>'+(m<monthOf(todayStr())?'<button class="btn sm" data-act="sumgo" data-m="'+addMonths(m,1)+'">'+MON[+addMonths(m,1).slice(5)-1]+ICON.right+'</button>':'')+'</div>';
+  if(!monthHasData(m))return openSheet(h+'<div class="empty">Nothing recorded in '+esc(mLabel(m))+'.</div>');
+  h+='<section class="hero" style="margin-bottom:12px"><div class="lbl">Net spending'+(x.partial?" so far":"")+'</div><div class="big num">'+inr(x.s.net)+'</div>'+(x.pct!=null?'<div class="delta">'+(x.pct>0?"▲ ":"▼ ")+Math.abs(x.pct)+'% vs '+P+' ('+inr(Math.round(x.ps.net))+')</div>':'')+'</section>';
+  h+='<div style="margin-bottom:12px;font-size:15px">'+esc(summaryHeadline(x))+'</div>';
+  if(x.cat3.length)h+='<div class="flabel" style="margin-bottom:4px">Where most of it went</div>'+x.cat3.map(r=>'<div class="kv"><span><span class="dot" style="background:'+esc(cat(r.id).color)+';display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px"></span>'+esc(cat(r.id).name)+'</span><span class="num"><b>'+inr(Math.round(r.v))+'</b> '+chg(r.v,r.pv)+'</span></div>').join("");
+  const kv=[];
+  if(x.up)kv.push(["Biggest rise vs "+P,esc(cat(x.up.id).name)+' <span style="color:var(--bad)">+'+inr(Math.round(x.up.d))+'</span>']);
+  if(x.down)kv.push(["Biggest saving vs "+P,esc(cat(x.down.id).name)+' <span style="color:var(--good)">−'+inr(Math.round(-x.down.d))+'</span>']);
+  if(x.big)kv.push(["Biggest single spend",esc(x.big.desc||cat(x.big.cat).name)+" · "+inr(x.big.amount)+" on "+dShort(x.big.date)]);
+  if(x.place)kv.push(["Top place",esc(x.place[0])+" · "+inr(Math.round(x.place[1]))]);
+  kv.push(["Spends recorded",x.n+" · about "+inr(Math.round(x.avg))+" a day"]);
+  if(x.s.inc>0)kv.push(["Income · saved",inr(Math.round(x.s.inc))+' · <span style="color:var('+(x.saved<0?"--bad":"--good")+')">'+inr(Math.round(x.saved))+'</span>']);
+  if(x.lim)kv.push(["Monthly limit "+inr(x.lim),x.s.net>x.lim?'<span style="color:var(--bad)">'+inr(Math.round(x.s.net-x.lim))+' over</span>':'<span style="color:var(--good)">within, '+inr(Math.round(x.lim-x.s.net))+' left</span>']);
+  if(x.over.length)kv.push(["Over category limit",'<span style="color:var(--bad)">'+esc(x.over.join(", "))+'</span>']);
+  h+='<div class="flabel" style="margin:14px 0 4px">Highlights</div>'+kv.map(([k,v])=>'<div class="kv" style="align-items:flex-start"><span class="muted" style="flex:none">'+esc(k)+'</span><span style="text-align:right">'+v+'</span></div>').join("");
+  h+='<div class="row" style="gap:8px;margin-top:14px"><button class="btn block" style="flex:1" data-act="sumshare" data-m="'+m+'">Share</button><button class="btn primary block" style="flex:1" data-act="sumopen" data-m="'+m+'">Open this month</button></div>';
+  openSheet(h);if(m===addMonths(monthOf(todayStr()),-1)&&lsGet("kb.sumSeen","")!==m){lsSet("kb.sumSeen",m);render()}}
+function summaryCard(){const cur=monthOf(todayStr()),lm=addMonths(cur,-1);if(S.all||S.month!==cur||+todayStr().slice(8)>10||lsGet("kb.sumSeen","")===lm||!monthHasData(lm))return "";
+  const x=monthSummary(lm);return '<div class="banner" style="background:var(--brand-soft)"><span style="flex:1;min-width:200px"><b>'+esc(MONL[+lm.slice(5)-1])+' summary is ready.</b> '+esc(summaryHeadline(x))+'</span><button class="btn sm primary" data-act="summary" data-m="'+lm+'">See summary</button><button class="btn sm ghost" data-act="sumhide">Hide</button></div>'}
+function summaryNotifyOnce(){const cur=monthOf(todayStr()),lm=addMonths(cur,-1);if(lsGet("kb.sumNote","")===lm||!S.monthsLoaded)return;lsSet("kb.sumNote",lm);
+  if(+todayStr().slice(8)>10||!monthHasData(lm)||lsGet("kb.sumSeen","")===lm)return;sysNotify(MONL[+lm.slice(5)-1]+" summary",summaryHeadline(monthSummary(lm)),"kb-summary","./#summary")}
 function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
   '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
   '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
@@ -658,7 +702,8 @@ function viewHome(){
     else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> '+(Object.values(lsGet("kb.stNeedPw",{})).includes("wrong")?'PDF did not open with the saved password. Check it again (capital and small letters too).':'PDF is password protected. Enter it once and it will be checked every month on its own.')+'</span><button class="btn sm primary" data-act="pdfpw">Enter password</button></div>';
     else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>You are not signed in.</b> Your data lives only on this phone. Sign in with Google once and backups go to your own Drive on their own.</span><button class="btn sm primary" data-act="signin">Sign in with Google</button></div>';
     else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
-  h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div></div>'+monthBar();
+  h+=summaryCard();
+  h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div>'+(S.all?'':'<button class="btn sm" data-act="summary" data-m="'+S.month+'">Summary</button>')+'</div>'+monthBar();
   // hero
   const limit=+st().budget.monthly||0;
   let delta="";if(!S.all&&ps.net>0&&s.net>0){const pct=Math.round((s.net-ps.net)/ps.net*100);delta='<div class="delta">'+(pct>0?"▲ ":"▼ ")+Math.abs(pct)+'% vs '+MON[+prevM.slice(5)-1]+'</div>'}
@@ -801,7 +846,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.5.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.6.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -1674,6 +1719,10 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "summary":case "sumgo":summarySheet(b.dataset.m);break;
+    case "sumhide":lsSet("kb.sumSeen",addMonths(monthOf(todayStr()),-1));render();break;
+    case "sumopen":closeSheet();S.all=false;S.month=b.dataset.m;S.tab="home";try{history.replaceState(history.state,"","#home")}catch(err){}render();window.scrollTo(0,0);break;
+    case "sumshare":{const t=summaryText(monthSummary(b.dataset.m));if(navigator.share)navigator.share({text:t}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>toast("Summary copied")).catch(()=>{});break}
     case "alerts":saveSettings(s=>{s.alerts=Object.assign({},s.alerts,{off:b.dataset.on!=="1"})});if(b.dataset.on==="1")budgetAlertsSoon();toast(b.dataset.on==="1"?"Budget alerts on":"Budget alerts off");break;
     case "notifyon":{if(!notifySupported())break;Notification.requestPermission().then(p=>{lsSet("kb.notify",p==="granted");render();if(p==="granted")sysNotify("Notifications are on","You will see budget alerts here.","kb-test","./#budget");else toast("Notifications were not allowed")}).catch(()=>{});break}
     case "notifyoff":lsSet("kb.notify",false);render();toast("Phone notifications off. Alerts still show in the app.");break;
@@ -1703,6 +1752,7 @@ function hSync(){try{const cur=hLvl(),want=hWant();
   if(cur<want){for(let l=cur+1;l<=want;l++)history.pushState({kb:"g",lvl:l},"","#"+S.tab)}
   else if(cur>want){_hIgn++;history.go(want-cur)}
   else history.replaceState(history.state,"","#"+S.tab)}catch(e){}}
+const _hash0=location.hash.slice(1);
 try{history.replaceState({kb:"g",lvl:0},"",location.pathname+location.search+"#home")}catch(e){}
 document.addEventListener("click",()=>setTimeout(hSync,0),true);
 window.addEventListener("popstate",()=>{
@@ -1714,10 +1764,10 @@ window.addEventListener("popstate",()=>{
   else if(l>0){_hIgn++;history.go(-l)}
   try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
-if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
-{const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
+{const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
