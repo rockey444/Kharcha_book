@@ -233,6 +233,21 @@ textarea.inp{height:auto;min-height:84px;padding:10px 12px;resize:vertical}
 .ins{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
 .ins:first-child{border-top:0}
 .ins .ii{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:none;font-weight:800;font-size:13px}
+/* app lock */
+.lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px calc(env(safe-area-inset-bottom,0px) + 24px);gap:14px;text-align:center}
+.lock .lk-logo{width:60px;height:60px;border-radius:18px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font:800 30px var(--f-display)}
+.lock h2{margin:0;font:700 22px var(--f-display)}
+.lock .dots{display:flex;gap:14px;height:18px;margin:6px 0}
+.lock .dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--brand)}
+.lock .dots i.f{background:var(--brand)}
+.lock .dots.shake{animation:lkshake .35s}
+@keyframes lkshake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.lock .pad{display:grid;grid-template-columns:repeat(3,76px);gap:12px;margin-top:6px}
+.lock .pad button{height:64px;border-radius:50%;border:0;background:var(--surface);box-shadow:var(--shadow);font:600 24px var(--f-body);color:var(--ink)}
+.lock .pad button.k0{grid-column:2}
+.lock .pad button.ic{background:none;box-shadow:none;font-size:15px;color:var(--brand)}
+.lock .msg{min-height:20px;font-size:13.5px;color:var(--bad)}
+.lock .link{background:none;border:0;color:var(--brand);font-weight:600;font-size:14px;padding:8px}
 </style>
 
 <header class="top"><div class="top-in">
@@ -283,6 +298,7 @@ const PLAN_FEATURES=[
   {id:"udhaar",   name:"Udhaar: money lent and borrowed, with reminders", free:true, pro:true},
   {id:"goals",    name:"Savings goals",                                  free:true, pro:true},
   {id:"shortcuts",name:"Home screen shortcuts (Quick add, Udhaar)",      free:true, pro:true},
+  {id:"lock",     name:"App lock with PIN or fingerprint",               free:true, pro:true},
   {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
   {id:"export",   name:"Excel export",                                   free:false,pro:true, freeNote:"This month only", proNote:"Any date range"},
   {id:"aiShot",   name:"AI help to read unclear screenshots",            free:false,pro:true, proNote:"Up to 50 a month"},
@@ -331,6 +347,7 @@ const ICON={
  trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
  wand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20L16 8M14 4v2M20 10h-2M18 6l1.5-1.5M12 6l-1-1"/></svg>',
  swap:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4"/><path d="M3 8h13a4 4 0 0 1 4 4"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8a4 4 0 0 1-4-4"/></svg>',
+ lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>',
  check:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
 };
 const PALETTE=["#0F7B65","#E89B1C","#3D6FD8","#C8413A","#8A5CC7","#2C9FB0","#D2649A","#7A8F2E","#B5651D","#5B6B73","#1F9D55","#A0522D","#6366B8","#C99A06"];
@@ -581,6 +598,52 @@ function goalAddSheet(id){const x=(st().goals||{})[id];if(!x)return;let sign=1;
     $("#gaf").onsubmit=e=>{e.preventDefault();const a=udNum($("#gaa").value);if(!(a>0)){toast("Enter an amount");return}const before=goalSaved(x),aid=uid(),amt=sign>0?a:-Math.min(a,before);
       saveSettings(s=>{const g=s.goals[id];g.adds=Object.assign({},g.adds,{[aid]:{id:aid,date:$("#gad").value||todayStr(),amount:amt}});g.updatedAt=Date.now()});closeSheet();
       const after=r2(before+amt);toast(before<+x.target&&after>=+x.target?"🎉 Goal reached: "+x.name+"!":(amt>0?inr(amt)+" added · ":inr(-amt)+" taken out · ")+Math.floor(after/(+x.target)*100)+"% done")}})}
+/* ---------------- app lock (PIN + fingerprint), this phone only ---------------- */
+function lockCfg(){return lsGet("kb.lock",null)}
+function lockOn(){const c=lockCfg();return !!(window.__PWA&&c&&c.hash&&c.salt)}
+const b64e=a=>btoa(String.fromCharCode(...new Uint8Array(a))),b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function pinHash(pin,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveBits"]);return b64e(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:b64d(salt),iterations:150000},k,256))}
+async function pinCheck(pin){const c=lockCfg();if(!c)return true;return (await pinHash(pin,c.salt))===c.hash}
+async function bioAvailable(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){return false}}
+async function bioRegister(){const cred=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:"Kharcha Book"},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:"Kharcha Book",displayName:"Kharcha Book app lock"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"discouraged"},timeout:60000,attestation:"none"}});return b64e(cred.rawId)}
+async function bioVerify(){const c=lockCfg();if(!c||!c.bio)return false;const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:b64d(c.bio),transports:["internal"]}],userVerification:"required",timeout:60000}});return !!a}
+let _locked=false,_lkPin="",_lkHid=0,_lkBusy=false;
+function lockAfter(){const c=lockCfg();return c&&c.after!=null?+c.after:60}
+function showLock(){if(!lockOn()||_locked)return;_locked=true;_lkPin="";const c=lockCfg();let el=$("#lockscr");if(!el){el=document.createElement("div");el.id="lockscr";document.body.appendChild(el)}
+  el.className="lock";el.setAttribute("role","dialog");el.setAttribute("aria-label","App locked");
+  el.innerHTML='<div class="lk-logo">₹</div><h2>Kharcha Book is locked</h2><div class="muted small">Enter your '+(c.len||4)+'-digit PIN'+(c.bio?" or use your fingerprint":"")+'</div><div class="dots" id="lkdots">'+'<i></i>'.repeat(c.len||4)+'</div><div class="msg" id="lkmsg"></div>'+
+   '<div class="pad">'+[1,2,3,4,5,6,7,8,9].map(n=>'<button type="button" data-k="'+n+'">'+n+'</button>').join("")+(c.bio?'<button type="button" class="ic" data-k="bio" aria-label="Use fingerprint" style="grid-column:1">'+'<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 11v3a8 8 0 0 1-1.5 4.7"/><path d="M8.5 8.8A4 4 0 0 1 16 11v2.5a12 12 0 0 1-.8 4.3"/><path d="M5.6 7A8 8 0 0 1 20 11v1.5"/><path d="M4 11.5v.5a6 6 0 0 1-.4 2.2"/><path d="M8 11v2a6 6 0 0 1-2 4.5"/></svg></button>':'')+'<button type="button" class="k0" data-k="0">0</button><button type="button" class="ic" data-k="del" aria-label="Delete">⌫</button></div>'+
+   '<button type="button" class="link" data-k="forgot">Forgot PIN?</button>';
+  el.onclick=e=>{const b=e.target.closest("[data-k]");if(!b)return;const k=b.dataset.k;if(k==="bio")return lockBio();if(k==="forgot")return lockForgot();if(k==="del"){_lkPin=_lkPin.slice(0,-1);lockDots();return}if(_lkBusy||_lkPin.length>=(c.len||4))return;_lkPin+=k;lockDots();if(_lkPin.length===(c.len||4))lockTry()};
+  document.body.style.overflow="hidden";if(c.bio&&document.visibilityState==="visible")setTimeout(lockBio,250)}
+function lockDots(){const d=$("#lkdots");if(d)d.querySelectorAll("i").forEach((x,i)=>x.classList.toggle("f",i<_lkPin.length))}
+function unlock(){_locked=false;_lkPin="";const el=$("#lockscr");if(el)el.remove();if(!$("#scrim"))document.body.style.overflow=""}
+async function lockTry(){const st0=lsGet("kb.lockFail",{n:0,t:0});const msg=$("#lkmsg");if(st0.n>=5&&Date.now()-st0.t<30000){msg.textContent="Too many tries. Wait "+Math.ceil((30000-(Date.now()-st0.t))/1000)+" seconds.";_lkPin="";lockDots();return}
+  _lkBusy=true;const ok=await pinCheck(_lkPin);_lkBusy=false;
+  if(ok){lsSet("kb.lockFail",{n:0,t:0});unlock();return}
+  const n=(st0.n>=5?0:st0.n)+1;lsSet("kb.lockFail",{n,t:Date.now()});_lkPin="";lockDots();const d=$("#lkdots");if(d){d.classList.remove("shake");void d.offsetWidth;d.classList.add("shake")}
+  msg.textContent=n>=5?"Too many tries. Wait 30 seconds.":"Wrong PIN. "+(5-n)+" "+(5-n===1?"try":"tries")+" left before a short wait."}
+async function lockBio(){if(_lkBusy)return;_lkBusy=true;try{if(await bioVerify()){lsSet("kb.lockFail",{n:0,t:0});unlock()}}catch(e){const m=$("#lkmsg");if(m&&e&&e.name!=="NotAllowedError")m.textContent="Fingerprint did not work. Use your PIN."}finally{_lkBusy=false}}
+function lockForgot(){const m=$("#lkmsg");const em=GD.on()?GD.who().email:"";
+  if(!em){m.style.color="var(--ink-2)";m.textContent="Without Google sign-in the PIN cannot be reset. Clearing this app's data in Chrome removes the lock and the entries on this phone.";return}
+  m.style.color="var(--ink-2)";m.textContent="Choose "+em+" in the Google window to reset the PIN…";
+  loadGis().then(()=>{const tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:"openid email",prompt:"select_account",login_hint:em,callback:async r=>{try{if(!r||!r.access_token)throw 0;const j=await (await fetch("https://www.googleapis.com/oauth2/v3/userinfo",{headers:{Authorization:"Bearer "+r.access_token}})).json();
+      if(String(j.email||"").toLowerCase()===em.toLowerCase()){lsSet("kb.lock",null);lsSet("kb.lockFail",{n:0,t:0});unlock();toast("App lock removed. Set a new PIN in More › App lock.")}else{m.style.color="";m.textContent="That is a different Google account. Use "+em+"."}}catch(e){m.style.color="";m.textContent="Could not check your Google account. Try again."}},error_callback:()=>{m.style.color="";m.textContent="Google sign-in was closed."}});tc.requestAccessToken()}).catch(e=>{m.style.color="";m.textContent=e.message})}
+document.addEventListener("visibilitychange",()=>{if(!lockOn())return;if(document.visibilityState==="hidden")_lkHid=Date.now();else if(_lkHid&&Date.now()-_lkHid>=lockAfter()*1000)showLock()});
+function pinInputs(){return '<div class="grid2"><div class="field"><label for="lp1">New PIN (4 to 6 digits)</label><input class="inp num" id="lp1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div><div class="field"><label for="lp2">PIN again</label><input class="inp num" id="lp2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div></div>'}
+async function lockSheet(){const c=lockCfg(),on=lockOn(),bio=await bioAvailable();const af=lockAfter();
+  let h='<div class="shead"><h3>App lock</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Ask for a PIN'+(bio?" or fingerprint":"")+' when Kharcha Book opens. The lock is only on this phone; it is not part of your backup.</div>';
+  if(!on)h+='<form id="lkf">'+pinInputs()+(bio?'<label class="row small" style="margin-bottom:14px;gap:8px"><input type="checkbox" id="lkbio" checked style="width:18px;height:18px"> Also unlock with fingerprint or face</label>':'<div class="muted small" style="margin-bottom:12px">Fingerprint unlock is not available on this phone or browser, so the PIN is used.</div>')+'<button class="btn primary block">Turn on app lock</button></form>';
+  else h+='<div class="kv"><span>Status</span><b style="color:var(--good)">On · '+(c.len||4)+'-digit PIN'+(c.bio?" + fingerprint":"")+'</b></div>'+
+   '<div class="flabel" style="margin:12px 0 6px">Lock again after the app is in the background for</div><div class="seg" style="grid-template-columns:repeat(4,1fr)">'+[[0,"Right away"],[60,"1 min"],[300,"5 min"],[1800,"30 min"]].map(([v,l])=>'<button type="button" class="'+(af===v?"on":"")+'" data-act="lockafter" data-v="'+v+'">'+l+'</button>').join("")+'</div>'+
+   (bio?'<button class="btn block" style="margin-bottom:8px" data-act="lockbio">'+(c.bio?"Turn off fingerprint unlock":"Turn on fingerprint unlock")+'</button>':'')+
+   '<div class="flabel" style="margin:12px 0 6px">Change PIN or turn off (enter current PIN)</div><form id="lkc"><div class="field"><label for="lp0">Current PIN</label><input class="inp num" id="lp0" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>'+pinInputs()+'<div class="row" style="gap:8px"><button type="button" class="btn danger" style="flex:1" id="lkoff">Turn off lock</button><button class="btn primary" style="flex:1">Change PIN</button></div></form>';
+  openSheet(h,()=>{const val=()=>{const a=$("#lp1").value.trim(),b=$("#lp2").value.trim();if(!/^\d{4,6}$/.test(a)){toast("PIN must be 4 to 6 digits");return null}if(a!==b){toast("The two PINs do not match");return null}return a};
+    const f=$("#lkf");if(f){setTimeout(()=>{try{$("#lp1").focus()}catch(e){}},50);f.onsubmit=async e=>{e.preventDefault();const pin=val();if(!pin)return;const salt=b64e(crypto.getRandomValues(new Uint8Array(16)));let bioId=null;
+      if($("#lkbio")&&$("#lkbio").checked){try{bioId=await bioRegister()}catch(x){toast("Fingerprint was not set up. The PIN still works.")}}
+      lsSet("kb.lock",{salt,hash:await pinHash(pin,salt),len:pin.length,bio:bioId,after:60});closeSheet();render();toast("App lock is on")}}
+    const g=$("#lkc");if(g){g.onsubmit=async e=>{e.preventDefault();if(!(await pinCheck($("#lp0").value.trim()))){toast("Current PIN is wrong");return}const pin=val();if(!pin)return;const salt=b64e(crypto.getRandomValues(new Uint8Array(16)));lsSet("kb.lock",Object.assign({},lockCfg(),{salt,hash:await pinHash(pin,salt),len:pin.length}));closeSheet();toast("PIN changed")};
+      $("#lkoff").onclick=async()=>{if(!(await pinCheck($("#lp0").value.trim()))){toast("Enter your current PIN to turn the lock off");return}lsSet("kb.lock",null);closeSheet();render();toast("App lock is off")}}})}
 function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
   '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
   '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
@@ -944,13 +1007,13 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.9.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.10.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
   if(window.__PWA)h+=accountPanel()+planPanel();
-  h+='<section class="panel morelist">'+(window.__PWA?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + fingerprint":"PIN"):"Off · ask for a PIN or fingerprint"):"")+(window.__PWA?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel",can("export")?"Pick a date range. Same format as your old app":"This month on Free. Any date range on Pro")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
@@ -1817,6 +1880,9 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "lock":lockSheet();break;
+    case "lockafter":lsSet("kb.lock",Object.assign({},lockCfg(),{after:+b.dataset.v}));lockSheet();break;
+    case "lockbio":{const c=lockCfg();if(!c)break;if(c.bio){lsSet("kb.lock",Object.assign({},c,{bio:null}));lockSheet();toast("Fingerprint unlock off")}else bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));lockSheet();toast("Fingerprint unlock on")}).catch(()=>toast("Fingerprint was not set up"));break}
     case "shortcuts":openSheet('<div class="shead"><h3>Home screen shortcuts</h3>'+closeBtn+'</div><div style="font-size:14.5px;line-height:1.55"><p style="margin:0 0 10px"><b>1.</b> On your phone\'s home screen, touch and hold the <b>Kharcha Book</b> icon.</p><p style="margin:0 0 10px"><b>2.</b> A small menu opens with <b>Quick add by voice</b>, <b>Add expense</b>, <b>Add income</b> and <b>Udhaar</b>. Tap one to jump straight there.</p><p style="margin:0 0 10px"><b>3.</b> For a one-tap icon, drag any of them out of the menu and drop it on the home screen.</p><p class="muted small" style="margin:0">Shortcuts need the installed app (Add to Home screen / Install app in Chrome). After an update, remove and add the shortcut again if it does not show.</p></div>');break;
     case "goalnew":goalEditSheet(null);break;
     case "goaledit":goalEditSheet(id);break;
@@ -1879,6 +1945,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
+if(lockOn())showLock();
 render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
