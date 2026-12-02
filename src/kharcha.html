@@ -1138,7 +1138,20 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.")}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.16.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.16.1",APP_BUILD="2 Dec 2026";
+/* Check for update: ask the server for the newest page (skipping every cache), compare versions,
+   and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
+function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
+async function checkUpdate(){if(!window.__PWA)return;toast("Checking for update…");
+  try{const url=new URL("./index.html",location.href).href;const res=await fetch(url+"?kbfresh="+Date.now(),{cache:"no-store"});if(!res.ok)throw new Error("net");
+    const html=await res.clone().text();const m=html.match(/APP_VERSION="([0-9.]+)"/);const nv=m&&m[1];
+    if(!nv||verNum(nv)<=verNum(APP_VERSION)){toast("You have the latest version ("+APP_VERSION+")");return}
+    toast("Updating to "+nv+"…");
+    try{const r=await navigator.serviceWorker.getRegistration();if(r)await r.update().catch(()=>{})}catch(e){}
+    if(window.caches){const keys=await caches.keys();for(const k of keys){if(!/^kb-[0-9a-f]+$/.test(k))continue;const c=await caches.open(k);
+      await c.put("index.html",new Response(html,{headers:{"content-type":"text/html; charset=utf-8"}}))}}
+    setTimeout(()=>location.reload(),600)}
+  catch(e){toast("Could not check, no internet?")}}
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
@@ -2106,7 +2119,7 @@ document.addEventListener("click",e=>{
     case "recurring":recurringSheet();break;
     case "recedit":recEditSheet(id);break;
     case "shot":pickShot();break;
-    case "chkupd":{toast("Checking for update…");navigator.serviceWorker.getRegistration().then(r=>r?r.update().then(()=>{if(!r.installing&&!r.waiting)toast("You have the latest version ("+APP_VERSION+")")}):toast("You have the latest version ("+APP_VERSION+")")).catch(()=>toast("Could not check, no internet?"));break}
+    case "chkupd":checkUpdate();break;
     case "mkrec":{const t=find(id);if(!t)return;recEditSheet({name:t.desc||cat(t.cat).name,amount:t.amount,cat:t.cat,pm:t.pm||"",freq:"monthly",day:+t.date.slice(8),month:+t.date.slice(5,7),start:t.date,type:t.type,paid:{[t.date]:t.id},_tx:t.id});break}
     case "sugadd":{const s=suggestRecurring().find(x=>x.key===b.dataset.k);if(s)recEditSheet({name:s.name,amount:s.amount,cat:s.cat,pm:s.pm,day:s.day});break}
     case "sugno":saveSettings(s=>{s.dismissed=Object.assign({},s.dismissed,{[b.dataset.k]:1})});setTimeout(recurringSheet,0);break;
