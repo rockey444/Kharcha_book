@@ -648,25 +648,26 @@ const FP_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 function showLock(){if(!lockOn()||_locked)return;_locked=true;_lkPin="";let el=$("#lockscr");if(!el){el=document.createElement("div");el.id="lockscr";document.body.appendChild(el)}
   el.className="lock";el.setAttribute("role","dialog");el.setAttribute("aria-label","App locked");
   el.onclick=e=>{const b=e.target.closest("[data-k]");if(!b)return;const k=b.dataset.k;const c=lockCfg()||{};if(k==="bio")return lockBio(true);if(k==="pin")return lockView("pin");if(k==="forgot")return lockForgot();if(k==="del"){_lkPin=_lkPin.slice(0,-1);lockDots();return}if(_lkBusy||_lkPin.length>=(c.len||4))return;_lkPin+=k;lockDots();if(_lkPin.length===(c.len||4))lockTry()};
-  document.body.style.overflow="hidden";const c=lockCfg();lockView(c.bio?"bio":"pin");if(c.bio)lockBioAuto()}
+  document.body.style.overflow="hidden";const c=lockCfg();lockView(c.bio?"bio":"pin");if(c.bio&&!IS_IOS)lockBioAuto()}
 function lockView(v){const el=$("#lockscr");if(!el)return;const c=lockCfg()||{};_lkPin="";
-  if(v==="bio")el.innerHTML='<div class="lk-logo">₹</div><h2>Kharcha Book is locked</h2><button type="button" data-k="bio" class="lk-fp" aria-label="Unlock with fingerprint">'+FP_SVG+'</button><div class="small" style="font-weight:600">Touch to unlock with fingerprint</div><div class="msg" id="lkmsg"></div><button type="button" class="link" data-k="pin">Use PIN instead</button>';
-  else el.innerHTML='<div class="lk-logo">₹</div><h2>Kharcha Book is locked</h2><div class="muted small">Enter your '+(c.len||4)+'-digit PIN'+(c.bio?" or use your fingerprint":"")+'</div><div class="dots" id="lkdots">'+'<i></i>'.repeat(c.len||4)+'</div><div class="msg" id="lkmsg"></div>'+
-   '<div class="pad">'+[1,2,3,4,5,6,7,8,9].map(n=>'<button type="button" data-k="'+n+'">'+n+'</button>').join("")+(c.bio?'<button type="button" class="ic" data-k="bio" aria-label="Use fingerprint" style="grid-column:1"><span style="display:inline-block;width:30px;height:30px">'+FP_SVG+'</span></button>':'')+'<button type="button" class="k0" data-k="0">0</button><button type="button" class="ic" data-k="del" aria-label="Delete">⌫</button></div>'+
+  if(v==="bio")el.innerHTML='<div class="lk-logo">₹</div><h2>Kharcha Book is locked</h2><button type="button" data-k="bio" class="lk-fp" aria-label="Unlock with '+BIO+'">'+FP_SVG+'</button><div class="small" style="font-weight:600">Touch to unlock with '+BIO+'</div><div class="msg" id="lkmsg"></div><button type="button" class="link" data-k="pin">Use PIN instead</button>';
+  else el.innerHTML='<div class="lk-logo">₹</div><h2>Kharcha Book is locked</h2><div class="muted small">Enter your '+(c.len||4)+'-digit PIN'+(c.bio?" or use "+BIO:"")+'</div><div class="dots" id="lkdots">'+'<i></i>'.repeat(c.len||4)+'</div><div class="msg" id="lkmsg"></div>'+
+   '<div class="pad">'+[1,2,3,4,5,6,7,8,9].map(n=>'<button type="button" data-k="'+n+'">'+n+'</button>').join("")+(c.bio?'<button type="button" class="ic" data-k="bio" aria-label="Use '+BIO+'" style="grid-column:1"><span style="display:inline-block;width:30px;height:30px">'+FP_SVG+'</span></button>':'')+'<button type="button" class="k0" data-k="0">0</button><button type="button" class="ic" data-k="del" aria-label="Delete">⌫</button></div>'+
    '<button type="button" class="link" data-k="forgot">Forgot PIN?</button>'}
 /* ask for the fingerprint as soon as the app is really in front (some phones refuse before the window has focus) */
 let _lkAutoT=null;
 function lockBioAuto(){clearTimeout(_lkAutoT);const go=()=>{if(_locked&&document.visibilityState==="visible")lockBio(false)};
   if(document.visibilityState==="visible"&&document.hasFocus())_lkAutoT=setTimeout(go,150);
   else{const once=()=>{window.removeEventListener("focus",once);document.removeEventListener("visibilitychange",vis);_lkAutoT=setTimeout(go,150)};const vis=()=>{if(document.visibilityState==="visible")once()};window.addEventListener("focus",once);document.addEventListener("visibilitychange",vis)}}
+function lockResetDone(){lsSet("kb.lock",null);lsSet("kb.lockFail",{n:0,t:0});unlock();toast("App lock removed. Set a new PIN in More › App lock.")}
 function lockDots(){const d=$("#lkdots");if(d)d.querySelectorAll("i").forEach((x,i)=>x.classList.toggle("f",i<_lkPin.length))}
 function unlock(){_locked=false;_lkPin="";clearTimeout(_lkAutoT);const el=$("#lockscr");if(el)el.remove();if(!$("#scrim"))document.body.style.overflow=""}
 async function lockTry(){const st0=lsGet("kb.lockFail",{n:0,t:0});const msg=$("#lkmsg");if(st0.n>=5&&Date.now()-st0.t<30000){msg.textContent="Too many tries. Wait "+Math.ceil((30000-(Date.now()-st0.t))/1000)+" seconds.";_lkPin="";lockDots();return}
   _lkBusy=true;const ok=await pinCheck(_lkPin);_lkBusy=false;
-  if(ok){lsSet("kb.lockFail",{n:0,t:0});unlock();const c=lockCfg();if(c&&!c.bio&&!lsGet("kb.bioAsk",false))bioAvailable().then(a=>{if(!a)return;lsSet("kb.bioAsk",true);toast("Unlock with your fingerprint next time?","Turn on",()=>bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));toast("Fingerprint unlock on")}).catch(()=>toast("Fingerprint was not set up")))});return}
+  if(ok){lsSet("kb.lockFail",{n:0,t:0});unlock();const c=lockCfg();if(c&&!c.bio&&!lsGet("kb.bioAsk",false))bioAvailable().then(a=>{if(!a)return;lsSet("kb.bioAsk",true);toast("Unlock with "+BIO+" next time?","Turn on",()=>bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));toast(BIOC+" unlock on")}).catch(()=>toast(BIOC+" was not set up")))});return}
   const n=(st0.n>=5?0:st0.n)+1;lsSet("kb.lockFail",{n,t:Date.now()});_lkPin="";lockDots();const d=$("#lkdots");if(d){d.classList.remove("shake");void d.offsetWidth;d.classList.add("shake")}
   msg.textContent=n>=5?"Too many tries. Wait 30 seconds.":"Wrong PIN. "+(5-n)+" "+(5-n===1?"try":"tries")+" left before a short wait."}
-async function lockBio(manual){if(_lkBusy)return;_lkBusy=true;try{if(await bioVerify()){lsSet("kb.lockFail",{n:0,t:0});unlock()}}catch(e){const m=$("#lkmsg");if(m&&(manual||(e&&e.name!=="NotAllowedError")))m.textContent=e&&e.name==="NotAllowedError"?"Fingerprint was cancelled. Touch the icon to try again.":"Fingerprint did not work. Use your PIN."}finally{_lkBusy=false}}
+async function lockBio(manual){if(_lkBusy)return;_lkBusy=true;try{if(await bioVerify()){lsSet("kb.lockFail",{n:0,t:0});unlock()}}catch(e){const m=$("#lkmsg");if(m&&(manual||(e&&e.name!=="NotAllowedError")))m.textContent=e&&e.name==="NotAllowedError"?BIOC+" was cancelled. Touch the icon to try again.":BIOC+" did not work. Use your PIN."}finally{_lkBusy=false}}
 function lockForgot(){const m=$("#lkmsg");const em=GD.on()?GD.who().email:"";
   if(!em){m.style.color="var(--ink-2)";m.textContent="Without Google sign-in the PIN cannot be reset. "+(IS_IOS?"Deleting the app from your home screen":"Clearing this app's data in Chrome")+" removes the lock and the entries on this phone.";return}
   m.style.color="var(--ink-2)";m.textContent="Choose "+em+" in the Google window to reset the PIN…";
@@ -1103,7 +1104,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.14.1",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.14.2",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
