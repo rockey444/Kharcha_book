@@ -1083,39 +1083,28 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
 const APP_VERSION="1.13.0",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
-// Anonymous install count in the owner's own Firebase (Firestore). Only: random install id, first/last open,
-// platform, plan, app version, open count, installed or not, and Google email only when signed in. Never any entries.
-const STATS={project:"kharchabook-516418",key:""};
-const STATS_DOC=id=>"https://firestore.googleapis.com/v1/projects/"+STATS.project+"/databases/(default)/documents/installs/"+id;
+// Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
+// app version, open count, installed or not, and Google email only when signed in. Never any entries.
+const STATS={url:"",key:""};
+function statsRpc(fn,body){return fetch(STATS.url.replace(/\/$/,"")+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"Content-Type":"application/json",apikey:STATS.key,Authorization:"Bearer "+STATS.key},body:JSON.stringify(body)})}
 function statsPlatform(){const u=navigator.userAgent||"";return /android/i.test(u)?"Android":/iphone|ipad|ipod/i.test(u)?"iPhone":/windows/i.test(u)?"Windows":/mac os/i.test(u)?"Mac":/linux|cros/i.test(u)?"Linux":"Other"}
 function statsId(){let id=lsGet("kb.sid","");if(!/^[a-f0-9]{24}$/.test(id)){id=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,"0")).join("");lsSet("kb.sid",id);lsSet("kb.sFirst",Date.now())}return id}
 let _statsBusy=false;
-async function statsPing(force){if(!window.__PWA||!STATS.project||_statsBusy||!navigator.onLine||!(window.crypto&&crypto.getRandomValues))return;
+async function statsPing(force){if(!window.__PWA||!STATS.url||!STATS.key||_statsBusy||!navigator.onLine||!(window.crypto&&crypto.getRandomValues))return;
   const id=statsId(),now=Date.now(),inst=isStandalone(),em=curEmail(),sig=[inst,em,plan(),APP_VERSION].join("|");
   if(!force&&now-lsGet("kb.sLast",0)<6*3600000&&lsGet("kb.sSig","")===sig)return;
-  _statsBusy=true;const ts=t=>({timestampValue:new Date(t).toISOString()});
-  const f={first:ts(lsGet("kb.sFirst",now)),last:ts(now),platform:{stringValue:statsPlatform()},plan:{stringValue:plan()},ver:{stringValue:APP_VERSION},opens:{integerValue:String(lsGet("kb.sOpens",1))},installed:{booleanValue:inst}};
-  if(em)f.email={stringValue:em.slice(0,119)};
-  try{const r=await fetch(STATS_DOC(id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields:f})});if(r.ok){lsSet("kb.sLast",now);lsSet("kb.sSig",sig)}}catch(e){}
+  _statsBusy=true;
+  try{const r=await statsRpc("ping",{p_id:id,p_first:new Date(lsGet("kb.sFirst",now)).toISOString(),p_platform:statsPlatform(),p_plan:plan(),p_ver:APP_VERSION,p_opens:lsGet("kb.sOpens",1),p_installed:inst,p_email:em||null});if(r.ok){lsSet("kb.sLast",now);lsSet("kb.sSig",sig)}}catch(e){}
   _statsBusy=false}
 function statsBoot(){if(!window.__PWA)return;try{statsId();lsSet("kb.sOpens",lsGet("kb.sOpens",0)+1)}catch(e){return}
   setTimeout(()=>statsPing(false),3000);
   window.addEventListener("appinstalled",()=>setTimeout(()=>statsPing(true),1500));
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")statsPing(false)})}
-let _adminTok=null;
-async function adminIdToken(){if(_adminTok&&_adminTok.exp>Date.now())return _adminTok.t;
-  if(!STATS.key)throw new Error("Server not set up yet");
-  const at=await getToken(true);
-  const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key="+STATS.key,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({postBody:"access_token="+encodeURIComponent(at)+"&providerId=google.com",requestUri:location.origin,returnSecureToken:true,returnIdpCredential:false})});
-  const j=await r.json().catch(()=>({}));if(!r.ok||!j.idToken)throw new Error((j.error&&j.error.message)||"Sign-in failed");
-  _adminTok={t:j.idToken,exp:Date.now()+(+j.expiresIn||3600)*1000-120000};return j.idToken}
-async function adminUsers(){const tok=await adminIdToken();const out=[];let page="";
-  for(let i=0;i<40;i++){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+STATS.project+"/databases/(default)/documents/installs?pageSize=300"+(page?"&pageToken="+encodeURIComponent(page):""),{headers:{Authorization:"Bearer "+tok}});
-    const j=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401||r.status===403)_adminTok=null;throw new Error(r.status===403?"Not allowed. Sign in with the admin Gmail.":(j.error&&j.error.message)||"Could not load")}
-    for(const d of j.documents||[]){const F=d.fields||{},v=k=>F[k]?(F[k].stringValue??F[k].timestampValue??F[k].integerValue??F[k].booleanValue):null;
-      out.push({id:d.name.split("/").pop(),first:Date.parse(v("first"))||0,last:Date.parse(v("last"))||0,platform:v("platform")||"",plan:v("plan")||"",ver:v("ver")||"",opens:+v("opens")||0,installed:v("installed")===true,email:v("email")||""})}
-    if(!j.nextPageToken)break;page=j.nextPageToken}
-  return out.sort((a,b)=>b.last-a.last)}
+// Admin read: the server checks the Google sign-in token with Google and only answers the admin's email.
+async function adminUsers(){if(!STATS.url||!STATS.key)throw new Error("Server not set up yet");
+  const at=await getToken(true);const r=await statsRpc("admin_installs",{p_token:at});const j=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error(/not admin/i.test(JSON.stringify(j||""))?"Not allowed. Sign in with the admin Gmail.":(j&&j.message)||"Could not load");
+  return (j||[]).map(d=>({id:d.id,first:Date.parse(d.first_seen)||0,last:Date.parse(d.last_seen)||0,platform:d.platform||"",plan:d.plan||"",ver:d.ver||"",opens:+d.opens||0,installed:!!d.installed,email:d.email||""})).sort((a,b)=>b.last-a.last)}
 function agoTxt(t){const m=Math.round((Date.now()-t)/60000);if(m<2)return "just now";if(m<60)return m+" min ago";const h=Math.round(m/60);if(h<24)return h+" h ago";const d=Math.round(h/24);return d<31?d+(d===1?" day ago":" days ago"):new Date(t).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
 let _admFilter="all",_admRows=null;
 function adminUsersSheet(reload){if(!isAdmin())return;
