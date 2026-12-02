@@ -61,6 +61,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .sync.busy i{background:var(--marigold)} .sync.off i{background:var(--bad)}
 .top .sp{flex:1}
 .icon-btn{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;flex:none}
+.acct{padding:0;overflow:hidden;font-weight:700}.acct img,.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar{width:44px;height:44px;border-radius:50%;overflow:hidden;display:grid;place-items:center;flex:none;background:var(--good-soft);font-weight:700;font-size:18px}
 .icon-btn svg{width:20px;height:20px}
 
 /* month bar */
@@ -245,6 +247,7 @@ textarea.inp{height:auto;min-height:84px;padding:10px 12px;resize:vertical}
   <div class="logo" aria-hidden="true">₹</div>
   <div><div class="brand-name">Kharcha Book</div><div class="sync" id="sync"><i></i><span>Connecting…</span></div></div>
   <div class="sp"></div>
+  <button class="icon-btn acct" id="acct" data-act="drive" hidden aria-label="Google account"></button>
   <button class="icon-btn" data-act="ask" aria-label="Should I spend?" title="Should I spend?"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/></svg></button>
   <button class="icon-btn" data-act="theme" aria-label="Switch theme" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
 </div></header>
@@ -467,8 +470,8 @@ function parseText(raw){
 }
 
 /* ---------------- persistence ---------------- */
-function setSync(){const el=$("#sync");if(!el)return;el.className="sync"+(S.pending?" busy":S.mode==="local"&&!window.__PWA?" off":"");
-  el.querySelector("span").textContent=S.mode==="connecting"?"Connecting…":S.pending?"Saving…":S.mode==="local"?(window.__PWA?(GD.on()?"Saved · Drive backup on":"Saved on this phone"):"Saved on this device only"):"Saved to your account"}
+function setSync(){acctBtn();const el=$("#sync");if(!el)return;el.className="sync"+(S.pending?" busy":S.mode==="local"&&!window.__PWA?" off":"");
+  el.querySelector("span").textContent=S.mode==="connecting"?"Connecting…":S.pending?"Saving…":S.mode==="local"?(window.__PWA?(GD.on()?"Saved · backed up to Drive":"Saved on this phone · not signed in"):"Saved on this device only"):"Saved to your account"}
 const queues={};
 function queued(key,fn){const p=(queues[key]||Promise.resolve()).then(fn,fn);queues[key]=p.catch(()=>{});return p}
 async function withRetry(fn){try{return await fn()}catch(e){if(e&&e.code==="unavailable"){await new Promise(r=>setTimeout(r,600+Math.random()*900));return fn()}throw e}}
@@ -507,7 +510,7 @@ async function boot(){
   const tryUse=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   [DB,USER]=await Promise.all([tryUse("db"),tryUse("user")]);
   tryUse("sample").then(x=>{SAMPLE=x;render()});tryUse("dictation").then(x=>{DICT=x});tryUse("downloads").then(x=>{DL=x});
-  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(GD.on())loadGis().catch(()=>{});if(!lsGet("kb.gmFix1",false)){lsSet("kb.gmFix1",true);const bad=txList().filter(t=>t.source==="Gmail"&&/primary card|credit limit|available|total limit/i.test(t.desc||""));if(bad.length){const seen=new Set(bad.map(t=>t.mailId));lsSet("kb.gmSeen",gmSeen().filter(x=>!seen.has(x)));lsSet("kb.gmLast",0);writeTxs(bad.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})))}}if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon();driveInbox().catch(()=>{})},1500)}
+  if(window.__PWA){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}if(!lsGet("kb.gMig2",false)){lsSet("kb.gMig2",true);if(lsGet("kb.gon",false))lsSet("kb.gfull",true)}loadGis().catch(()=>{});if(!lsGet("kb.gmFix1",false)){lsSet("kb.gmFix1",true);const bad=txList().filter(t=>t.source==="Gmail"&&/primary card|credit limit|available|total limit/i.test(t.desc||""));if(bad.length){const seen=new Set(bad.map(t=>t.mailId));lsSet("kb.gmSeen",gmSeen().filter(x=>!seen.has(x)));lsSet("kb.gmLast",0);writeTxs(bad.map(t=>Object.assign({},t,{deleted:true,delAt:Date.now()})))}}if(lsGet("kb.gLayout",0)!==2){lsSet("kb.gLayout",2);lsSet("kb.gStamp",-1)}setTimeout(()=>{autoBackupSoon(0);gmailSoon();driveInbox().catch(()=>{})},1500)}
   let id=null;try{id=USER?await USER.id():null}catch(e){}
   try{S.owner=USER?!!(await USER.isOwner()):false}catch(e){}
   if(!DB||!id){S.mode="local";if(local){S.months=local.months||{};S.settings=local.settings||null}S.monthsLoaded=S.settingsLoaded=true;bump();setSync();render();return}
@@ -593,10 +596,13 @@ function viewHome(){
   if(S.seed&&!txList().length)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Your old My Expenses data is ready.</b> '+(S.seed.rows||[]).length+' entries from Jan to Dec 2026.</span><button class="btn sm primary" data-act="importSeed">Bring it in</button></div>';
   if(S.mode==="local"&&!window.__PWA)h+='<div class="banner"><span>Saving on this device only. Open the app while signed in to Claude to keep your data safe in your account.</span></div>';
   if(window.__PWA){const n=txList().length;const lb=lsGet("kb.lastBackup",0);
-    if(!n)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Bring in your old entries: pick the Excel file from My Expenses (it is in your Google Drive) or a Kharcha Book backup.</span><button class="btn sm primary" data-act="import">Import</button></div>';
+    const rs=GD.on()&&lsGet("kb.gRestore",null);
+    if(rs)h+='<div class="banner" style="background:var(--good-soft)"><span style="flex:1;min-width:200px"><b>पुराना डेटा वापस लाएँ?</b> Your Google Drive has a Kharcha Book backup'+(rs.n>0?' with '+rs.n+' entries':'')+'.</span><button class="btn sm primary" data-act="grestore">Restore</button></div>';
+    else if(!n&&!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Sign in with Google to keep your entries safe in your own Google Drive. Used the app before? Signing in brings your data back.</span><button class="btn sm primary" data-act="signin">Sign in with Google</button><button class="btn sm" data-act="import">Import</button></div>';
+    else if(!n)h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Welcome!</b> Bring in your old entries: pick the Excel file from My Expenses (it is in your Google Drive) or a Kharcha Book backup.</span><button class="btn sm primary" data-act="import">Import</button></div>';
     else if(GD.on()&&!GD.token()&&(driveDue()||GM.on())&&Date.now()-lsGet("kb.gLast",0)>60*60000)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>Google connection paused.</b> Tap once and backup, Gmail spends and changes will sync on their own.</span><button class="btn sm primary" data-act="gsync">Sync now</button></div>';
     else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> '+(Object.values(lsGet("kb.stNeedPw",{})).includes("wrong")?'PDF did not open with the saved password. Check it again (capital and small letters too).':'PDF is password protected. Enter it once and it will be checked every month on its own.')+'</span><button class="btn sm primary" data-act="pdfpw">Enter password</button></div>';
-    else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>Google Drive auto-backup is off.</b> Your data lives only on this phone. Turn it on once and backups happen on their own.</span><button class="btn sm primary" data-act="drive">Set up</button></div>';
+    else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>You are not signed in.</b> Your data lives only on this phone. Sign in with Google once and backups go to your own Drive on their own.</span><button class="btn sm primary" data-act="signin">Sign in with Google</button></div>';
     else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
   h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div></div>'+monthBar();
   // hero
@@ -709,14 +715,15 @@ function viewBudget(){
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
-const APP_VERSION="1.0.1",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.1.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
+  if(window.__PWA)h+=accountPanel();
   h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords",(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
-  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google Drive backup & Gmail",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Off · tap to set up"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
-  h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so keep a backup in Google Drive. Last backup: "+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
+  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
+  h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
   if(S.seed)h+='<section class="panel"><div class="ph"><h2>Old My Expenses data</h2></div><div class="muted small" style="margin-bottom:10px">'+(S.seed.rows||[]).length+' entries from your Excel export. Bringing them in again skips the ones already here.</div><button class="btn" data-act="importSeed">Bring in old data</button></section>';
   return h;
@@ -1082,15 +1089,19 @@ async function backup(){const all=[];for(const m in S.months)for(const id in S.m
   if(await saveFile("kharcha-book-backup-"+todayStr()+".json",data,"application/json",true)){lsSet("kb.lastBackup",Date.now());render();toast(window.__PWA?"Backup ready. Choose Drive to keep it safe.":"Backup saved. Keep it in Google Drive.")}}
 
 /* ---------- Google Drive auto-backup (installed app only) ---------- */
-const GD={get scope(){return "https://www.googleapis.com/auth/drive"+(lsGet("kb.gmon",false)?" https://www.googleapis.com/auth/gmail.readonly":"")},folderName:"My Applications",knownFolder:"1IfREJEiXs6foXJBjrxN5vQfd-0690k8R",mainName:"Kharcha Book backup.json",
+/* Sign-in asks only for name, email and a private app folder in the person's own Drive (hidden, only this app sees it).
+   Full Drive (visible folder + inbox) and Gmail are separate opt-ins. */
+const GD={get scope(){return "openid email profile https://www.googleapis.com/auth/drive.appdata"+(GD.full()?" https://www.googleapis.com/auth/drive":"")+(lsGet("kb.gmon",false)?" https://www.googleapis.com/auth/gmail.readonly":"")},
+  full:()=>!!lsGet("kb.gfull",false),who:()=>({email:lsGet("kb.gemail",""),name:lsGet("kb.gname",""),pic:lsGet("kb.gpic","")}),folderName:"My Applications",knownFolder:"1IfREJEiXs6foXJBjrxN5vQfd-0690k8R",mainName:"Kharcha Book backup.json",
   clientId:()=>lsGet("kb.gclient","")||window.__GCLIENT||"",on:()=>!!lsGet("kb.gon",false)&&!!GD.clientId(),
-  token:()=>{const t=lsGet("kb.gtok",null);return t&&t.exp>Date.now()+60000?t.v:null}};
-let _gis=null,_tc=null,_tcCb=null,_driveBusy=false;
+  token:()=>{const t=lsGet("kb.gtok",null);if(!t||!(t.exp>Date.now()+60000))return null;const sc=" "+(t.sc||"")+" ";if(!sc.includes("/auth/drive.appdata ")||(GD.full()&&!sc.includes("/auth/drive ")))return null;return t.v}};
+let _gis=null,_tc=null,_tcScope="",_tcCb=null,_driveBusy=false;
 function loadGis(){if(_gis)return _gis;_gis=new Promise((res,rej)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return res();const s=document.createElement("script");s.src="https://accounts.google.com/gsi/client";s.async=true;s.onload=()=>res();s.onerror=()=>{_gis=null;rej(new Error("Google sign-in didn't load. Check your internet."))};document.head.appendChild(s)});return _gis}
-function tokenClient(){if(_tc)return _tc;_tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:GD.scope,callback:r=>{const cb=_tcCb;_tcCb=null;if(r&&r.access_token){lsSet("kb.gtok",{v:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000,sc:r.scope||""});cb&&cb.res(r.access_token);setTimeout(()=>{try{gmailSoon()}catch(e){}},1500)}else cb&&cb.rej(new Error((r&&r.error)||"Google sign-in was cancelled"))},error_callback:e=>{const cb=_tcCb;_tcCb=null;cb&&cb.rej(new Error(e&&e.type==="popup_closed"?"Google sign-in was closed":"Google sign-in was blocked"))}});return _tc}
+function tokenClient(){if(_tc&&_tcScope===GD.scope)return _tc;_tcScope=GD.scope;_tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:GD.scope,include_granted_scopes:true,callback:r=>{const cb=_tcCb;_tcCb=null;if(r&&r.access_token){lsSet("kb.gtok",{v:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000,sc:r.scope||""});if(!lsGet("kb.gemail",""))fetchWho().then(()=>setSync()).catch(()=>{});cb&&cb.res(r.access_token);setTimeout(()=>{try{gmailSoon()}catch(e){}},1500)}else cb&&cb.rej(new Error((r&&r.error)||"Google sign-in was cancelled"))},error_callback:e=>{const cb=_tcCb;_tcCb=null;cb&&cb.rej(new Error(e&&e.type==="popup_closed"?"Google sign-in was closed":"Google sign-in was blocked"))}});return _tc}
 /* must be called inside a tap when no valid token: opens Google's window (closes itself when already allowed) */
 function getToken(interactive){const t=GD.token();if(t)return Promise.resolve(t);if(!window.google||!google.accounts){return loadGis().then(()=>interactive?getToken(true):Promise.reject(new Error("need_tap")))}
   if(!interactive)return Promise.reject(new Error("need_tap"));return new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:lsGet("kb.gon",false)?"":"consent",login_hint:lsGet("kb.gemail","")||undefined})})}
+async function fetchWho(){const j=await (await gfetch("https://www.googleapis.com/oauth2/v3/userinfo")).json();lsSet("kb.gemail",j.email||"");lsSet("kb.gname",j.name||j.given_name||"");lsSet("kb.gpic",j.picture||"");return GD.who()}
 async function gfetch(url,opt){const t=GD.token();if(!t)throw new Error("need_tap");opt=opt||{};opt.headers=Object.assign({Authorization:"Bearer "+t},opt.headers||{});const r=await fetch(url,opt);
   if(r.status===401){lsSet("kb.gtok",null);throw new Error("need_tap")}if(!r.ok){let m="";try{m=(await r.json()).error.message}catch(e){}throw new Error("Drive: "+(m||r.status))}return r}
 async function driveRoot(){let id=lsGet("kb.gfolder","");if(id)return id;
@@ -1105,22 +1116,32 @@ async function driveChild(parent,name){const q=encodeURIComponent("'"+parent+"' 
   const c=await (await gfetch("https://www.googleapis.com/drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,parents:[parent],mimeType:"application/vnd.google-apps.folder"})})).json();return c.id}
 async function driveFolder(){let id=lsGet("kb.gfolderB","");if(id){try{const j=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+id+"?fields=trashed")).json();if(!j.trashed)return id}catch(e){if(e.message==="need_tap")throw e}}
   const app=await driveChild(await driveRoot(),"Kharcha book App");id=await driveChild(app,"Backup");lsSet("kb.gfolderB",id);return id}
-async function driveFind(folder,name){const q=encodeURIComponent("name='"+name.replace(/'/g,"\\'")+"' and '"+folder+"' in parents and trashed=false");const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,modifiedTime)&orderBy=modifiedTime desc")).json();return j.files&&j.files[0]}
-async function driveSave(folder,name,body){const f=await driveFind(folder,name);
-  if(f){await gfetch("https://www.googleapis.com/upload/drive/v3/files/"+f.id+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body});return f.id}
-  const b="kb"+uid();const mp="--"+b+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify({name,parents:[folder],mimeType:"application/json"})+"\r\n--"+b+"\r\nContent-Type: application/json\r\n\r\n"+body+"\r\n--"+b+"--";
-  const j=await (await gfetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",{method:"POST",headers:{"Content-Type":"multipart/related; boundary="+b},body:mp})).json();return j.id}
+const APPF="appDataFolder";
+async function driveFind(folder,name){const q=encodeURIComponent("name='"+name.replace(/'/g,"\\'")+"' and '"+folder+"' in parents and trashed=false");const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+(folder===APPF?"&spaces="+APPF:"")+"&fields=files(id,modifiedTime,size,appProperties)&orderBy=modifiedTime desc")).json();return j.files&&j.files[0]}
+async function driveSave(folder,name,body,props){const f=await driveFind(folder,name);const b="kb"+uid();
+  const mp=meta=>"--"+b+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(meta)+"\r\n--"+b+"\r\nContent-Type: application/json\r\n\r\n"+body+"\r\n--"+b+"--";
+  if(f){if(props)await gfetch("https://www.googleapis.com/upload/drive/v3/files/"+f.id+"?uploadType=multipart",{method:"PATCH",headers:{"Content-Type":"multipart/related; boundary="+b},body:mp({appProperties:props})});
+    else await gfetch("https://www.googleapis.com/upload/drive/v3/files/"+f.id+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body});return f.id}
+  const meta={name,parents:[folder],mimeType:"application/json"};if(props)meta.appProperties=props;
+  const j=await (await gfetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",{method:"POST",headers:{"Content-Type":"multipart/related; boundary="+b},body:mp(meta)})).json();return j.id}
+/* entries in a backup file: from its label, or a guess from its size for files made before labels */
+function cloudCount(f){if(!f)return 0;const c=f.appProperties&&f.appProperties.count;if(c!=null&&c!=="")return +c||0;return +f.size>400?-1:0}
 function backupJson(){const all=[];for(const m in S.months)for(const id in S.months[m].items||{}){const t=S.months[m].items[id];if(t&&!t.deleted)all.push(t)}return JSON.stringify({kharchaBook:1,exportedAt:new Date().toISOString(),settings:st(),transactions:all})}
 function dataStamp(){return _ver+":"+txList().length+":"+(txList()[0]||{}).updatedAt}
 async function driveBackupNow(interactive){if(_driveBusy||!GD.on())return false;_driveBusy=true;
-  try{await getToken(interactive);const folder=await driveFolder();const body=backupJson();
-    await driveSave(folder,GD.mainName,body);await driveSave(folder,"Kharcha Book backup "+monthOf(todayStr())+".json",body);
+  try{await getToken(interactive);if(!lsGet("kb.gemail",""))await fetchWho();const me=lsGet("kb.gemail","");if(me&&!lsGet("kb.gowner",""))lsSet("kb.gowner",me);
+    /* first backup for this account on this phone: if Drive already holds data, ask before anything is written over it */
+    if(lsGet("kb.gDecided","")!==me){const f=await driveFind(APPF,GD.mainName);const n=cloudCount(f);
+      if(n){lsSet("kb.gRestore",{n,at:f.modifiedTime,email:me});render();return false}lsSet("kb.gDecided",me);lsSet("kb.gRestore",null)}
+    const body=backupJson(),props={count:String(txList().length),app:"kharcha-book"};
+    await driveSave(APPF,GD.mainName,body,props);await driveSave(APPF,"Kharcha Book backup "+monthOf(todayStr())+".json",body,props);
+    if(GD.full()){const folder=await driveFolder();await driveSave(folder,GD.mainName,body);await driveSave(folder,"Kharcha Book backup "+monthOf(todayStr())+".json",body)}
     lsSet("kb.gLast",Date.now());lsSet("kb.lastBackup",Date.now());lsSet("kb.gStamp",lsGet("kb.dirty",0));lsSet("kb.gErr","");return true}
   catch(e){if(e.message!=="need_tap")lsSet("kb.gErr",e.message);throw e}finally{_driveBusy=false}}
 
 /* Drive inbox: a "Kharcha Book inbox….json" file dropped into the Backup folder (by you or by Claude) is added once, then moved to trash */
 let _inBusy=false;
-async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.token())return 0;_inBusy=true;
+async function driveInbox(){if(_inBusy||!window.__PWA||!GD.on()||!GD.full()||!GD.token())return 0;_inBusy=true;
   try{const folder=await driveFolder();const q=encodeURIComponent("'"+folder+"' in parents and (name contains 'Kharcha Book inbox' or name contains 'Kharcha Book changes' or name contains 'Kharcha Book fix') and trashed=false");
     const j=await (await gfetch("https://www.googleapis.com/drive/v3/files?q="+q+"&fields=files(id,name)")).json();const done=new Set(lsGet("kb.inboxDone",[])||[]);let added=0;
     for(const f of j.files||[]){if(done.has(f.id))continue;let data;try{data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json()}catch(e){if(e.message==="need_tap")throw e;continue}
@@ -1147,25 +1168,85 @@ function autoBackupSoon(delay){if(!window.__PWA||!driveDue())return;clearTimeout
 /* on any tap: if a backup is due and the Google pass has expired, renew it (Google's window flashes and closes) */
 document.addEventListener("click",()=>{if(!window.__PWA||!driveDue()||GD.token()||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gTry",Date.now());driveBackupNow(true).then(()=>render()).catch(()=>{})},true);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&GD.token()&&driveDue())driveBackupNow(false).catch(()=>{})});
-async function driveRestore(){await getToken(true);const folder=await driveFolder();const f=await driveFind(folder,GD.mainName)||await driveFind(await driveRoot(),GD.mainName);if(!f)throw new Error("No backup found in Drive yet.");const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();return restoreData(data)}
-function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=lsGet("kb.gErr","");
+async function driveRestore(){await getToken(true);let f=await driveFind(APPF,GD.mainName);
+  if(!f&&GD.full()){const folder=await driveFolder();f=await driveFind(folder,GD.mainName)||await driveFind(await driveRoot(),GD.mainName)}
+  if(!f)throw new Error("No backup found in your Google Drive yet.");
+  const data=await (await gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"?alt=media")).json();
+  lsSet("kb.gDecided",lsGet("kb.gemail",""));lsSet("kb.gRestore",null);const n=await restoreData(data);lsSet("kb.gStamp",-1);autoBackupSoon(1500);return n}
+
+/* ---------- Google sign-in: who you are = your Google account; your data = your own Drive ---------- */
+const ICON_USER='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+function avatarHtml(cls){const w=GD.who();const c0=((w.name||w.email||"?").trim()[0]||"?").toUpperCase();const ini=/^[\p{L}\p{N}]$/u.test(c0)?c0:"?";
+  return w.pic?'<img src="'+esc(w.pic)+'" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode(\''+ini+'\'))">':ini}
+function acctBtn(){const a=$("#acct");if(!a)return;if(!window.__PWA){a.hidden=true;return}a.hidden=false;
+  const on=GD.on(),w=GD.who();const key=on?"in:"+w.email+":"+w.pic:"out";if(a.dataset.k===key)return;a.dataset.k=key;
+  a.innerHTML=on&&(w.email||w.pic)?avatarHtml():ICON_USER;a.title=on?"Signed in as "+(w.email||"Google account"):"Sign in with Google";a.setAttribute("aria-label",a.title)}
+function accountPanel(){const w=GD.who();
+  if(!GD.on())return '<section class="panel"><div class="row" style="align-items:center;gap:12px;flex-wrap:nowrap"><div class="avatar">'+ICON_USER+'</div><div style="flex:1;min-width:0"><b>Not signed in</b><div class="muted small">Sign in with Google to back up your entries to your own Drive and get them back on any phone.</div></div></div><button class="btn primary block" style="margin-top:12px" data-act="signin">Sign in with Google</button></section>';
+  return '<section class="panel"><div class="row" style="align-items:center;gap:12px;flex-wrap:nowrap"><div class="avatar">'+avatarHtml()+'</div><div style="flex:1;min-width:0"><b>'+esc(w.name||"Signed in")+'</b><div class="muted small" style="overflow:hidden;text-overflow:ellipsis">'+esc(w.email||"Google account")+'</div></div><button class="btn sm" data-act="drive">Manage</button></div></section>'}
+
+/* must run inside a tap: Google's window opens straight away */
+let _signing=false;
+function signIn(){if(!window.__PWA)return;if(!GD.clientId()){driveSheet();return}if(_signing)return;
+  if(!(window.google&&google.accounts&&google.accounts.oauth2)){toast("Getting Google sign-in ready…");loadGis().then(()=>toast("Ready. Tap Sign in again.")).catch(e=>toast(e.message));return}
+  _signing=true;lsSet("kb.gtok",null);
+  new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"select_account"})})
+    .then(()=>{const sc=" "+((lsGet("kb.gtok",{})||{}).sc||"")+" ";if(!sc.includes("/auth/drive.appdata ")){lsSet("kb.gtok",null);throw new Error("Please allow Kharcha Book to keep its backup in your Google Drive (tick that box), then sign in again.")}return fetchWho()})
+    .then(w=>{const prev=lsGet("kb.gowner","");
+      if(prev&&w.email&&prev!==w.email&&txList().length)return switchSheet(prev,w.email);
+      return finishSignIn()})
+    .catch(e=>{toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)})
+    .finally(()=>{_signing=false})}
+async function finishSignIn(){const w=GD.who();lsSet("kb.gon",true);lsSet("kb.gowner",w.email);lsSet("kb.gStamp",-1);render();
+  const done=await driveBackupNow(false).catch(e=>{toast(e.message);return null});render();
+  if(lsGet("kb.gRestore",null))restoreSheet();
+  else if(done)toast("Signed in as "+(w.email||"your Google account")+". Backup is on.")}
+function switchSheet(prev,now){
+  openSheet('<div class="shead"><h3>Different Google account</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">The entries on this phone were backed up to <b>'+esc(prev)+'</b>. If you go on, they will also be backed up to <b>'+esc(now)+'</b>.</div><div class="row"><button class="btn primary" id="swgo">Go on</button><button class="btn ghost" id="swno">Cancel</button></div>',()=>{
+    $("#swgo").onclick=()=>{closeSheet();finishSignIn()};
+    $("#swno").onclick=()=>{lsSet("kb.gtok",null);["kb.gemail","kb.gname","kb.gpic"].forEach(k=>lsSet(k,""));closeSheet();render()}})}
+/* shown once per account on this phone when its Drive already holds a backup */
+function restoreSheet(){const rs=lsGet("kb.gRestore",null);if(!rs||!GD.on()){render();return}const n=txList().length;
+  const when=rs.at?new Date(rs.at).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}):"";
+  openSheet('<div class="shead"><h3>पुराना डेटा वापस लाएँ?</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Bring back your old data? Your Google Drive ('+esc(rs.email||GD.who().email)+') has a Kharcha Book backup'+(rs.n>0?' with <b>'+rs.n+' entries</b>':'')+(when?', saved '+esc(when):'')+'.'+(n?' Entries already on this phone stay; only the missing ones are added.':'')+'</div>'+
+    '<div class="row"><button class="btn primary" id="rsyes">हाँ, वापस लाएँ</button><button class="btn ghost" id="rsno">'+(n?'No, keep this phone as it is':'No, start fresh')+'</button></div><div id="rsres" style="margin-top:10px"></div>',()=>{
+    const out=t=>{const o=$("#rsres");if(o)o.innerHTML=t};
+    $("#rsyes").onclick=()=>{out('<div class="muted small">Getting your data from Drive…</div>');driveRestore().then(k=>{closeSheet();render();toast(k?k+" entries brought back":"Everything was already here")}).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>'))};
+    /* not restoring: keep the old backup as a separate file before anything new is saved over it */
+    $("#rsno").onclick=()=>{out('<div class="muted small">Keeping your old backup safe as a separate copy…</div>');
+      getToken(true).then(()=>driveFind(APPF,GD.mainName)).then(f=>f&&gfetch("https://www.googleapis.com/drive/v3/files/"+f.id+"/copy?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"Kharcha Book backup (older "+todayStr()+").json",parents:[APPF]})}))
+        .then(()=>{lsSet("kb.gDecided",lsGet("kb.gemail",""));lsSet("kb.gRestore",null);lsSet("kb.gStamp",-1);return driveBackupNow(false)})
+        .then(()=>{closeSheet();render();toast("OK. Backup is on.")}).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>'))}})}
+function signOutSheet(){
+  openSheet('<div class="shead"><h3>Sign out?</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Your entries stay on this phone and your backup stays in your Google Drive. Backups and Gmail spends stop until you sign in again.</div><div class="row"><button class="btn primary" id="sogo">Sign out</button><button class="btn ghost" data-act="close">Cancel</button></div>',()=>{
+    $("#sogo").onclick=()=>{["kb.gon","kb.gmon","kb.gfull"].forEach(k=>lsSet(k,false));lsSet("kb.gtok",null);["kb.gemail","kb.gname","kb.gpic","kb.gDecided"].forEach(k=>lsSet(k,""));lsSet("kb.gRestore",null);_tc=null;closeSheet();render();toast("Signed out. Your entries stay on this phone.")}})}
+function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=lsGet("kb.gErr","");const w=GD.who();
   const when=last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"Not yet";
-  openSheet('<div class="shead"><h3>Google Drive backup</h3>'+closeBtn+'</div>'+
-  (on?'<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>On.</b> After every change your data is saved on its own to "Kharcha Book backup.json" in the Google Drive folder <b>My Applications › Kharcha book App › Backup</b>, plus a separate copy for each month. Last backup: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">Last time there was a problem: '+esc(err)+'</div>':"")+
-    '<div class="row"><button class="btn primary" id="gnow">Back up now</button><button class="btn" id="grest">Restore from Drive</button><button class="btn ghost" id="goff">Turn off</button></div><div id="gres" style="margin-top:10px"></div>'+gmailBlock():
-  '<div class="muted small" style="margin-bottom:12px">Once connected, backups happen on their own. The first time, Google asks whether Kharcha Book may keep files in your Drive: tap Allow. (If you see "Google hasn\'t verified this app", tap <b>Advanced → Go to Kharcha Book</b>. It is your own app.)</div>'+
-    '<div class="field"><label for="gcid">Google Client ID</label><input class="inp" id="gcid" autocomplete="off" placeholder="1234…apps.googleusercontent.com" value="'+esc(GD.clientId())+'"></div><button class="btn primary block" id="gcon">Connect Google Drive</button><div id="gres" style="margin-top:10px"></div>'),()=>{
+  const bad=e=>'<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>';
+  const cidBox='<details style="margin-top:14px"><summary class="muted small">Advanced: your own Google Client ID</summary><div class="field" style="margin-top:8px"><label for="gcid">Google Client ID</label><input class="inp" id="gcid" autocomplete="off" placeholder="1234…apps.googleusercontent.com" value="'+esc(GD.clientId())+'"></div><button class="btn" id="gcsave">Save Client ID</button></details>';
+  openSheet('<div class="shead"><h3>Google account & backup</h3>'+closeBtn+'</div>'+
+  (on?'<div class="row" style="align-items:center;gap:12px;flex-wrap:nowrap;margin-bottom:12px"><div class="avatar">'+avatarHtml()+'</div><div style="flex:1;min-width:0"><b>'+esc(w.name||"Signed in")+'</b><div class="muted small">'+esc(w.email||"Google account")+'</div></div></div>'+
+    '<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>Backup on.</b> After every change your data is saved on its own to a private Kharcha Book folder in your Google Drive. Only this app can see that folder; it does not show up in My Drive. On a new phone, sign in with this account and your data comes back. Last backup: '+esc(when)+'</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">Last time there was a problem: '+esc(err)+'</div>':"")+
+    '<div class="row"><button class="btn primary" id="gnow">Back up now</button><button class="btn" id="grest">Restore from Drive</button><button class="btn ghost" id="gout">Sign out</button></div><div id="gres" style="margin-top:10px"></div>'+
+    '<h3 style="margin:22px 0 8px">Visible copy in My Drive</h3>'+(GD.full()?
+      '<div class="muted small" style="margin-bottom:10px"><b>On.</b> A copy is also saved in <b>My Applications › Kharcha book App › Backup</b>, and change files dropped in that folder are added on their own. This needs full access to your Drive.</div><button class="btn" id="gfoff">Turn off visible copy</button>':
+      '<div class="muted small" style="margin-bottom:10px">Off. Turn on only if you also want a copy you can see in My Drive (and to add changes by dropping files there). Google then asks for full access to your Drive, and may show "Google hasn\'t verified this app".</div><button class="btn" id="gfon">Turn on visible copy</button>')+
+    '<div id="gfres" style="margin-top:10px"></div>'+gmailBlock():
+  '<div class="muted small" style="margin-bottom:12px">Sign in with your Google account. Your entries are then backed up on their own to a private Kharcha Book folder in <b>your own</b> Google Drive. There is no Kharcha Book server: nobody else can see your data. On a new phone, sign in with the same account to get everything back. Signing in does not give access to your email.</div>'+
+    '<button class="btn primary block" id="gcon">Sign in with Google</button><div id="gres" style="margin-top:10px"></div>'+cidBox),()=>{
     const out=t=>{const o=$("#gres");if(o)o.innerHTML=t};
-    const con=$("#gcon");if(con)con.onclick=()=>{const v=$("#gcid").value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){out('<div class="banner" style="background:var(--bad-soft)">Client ID must end with "…apps.googleusercontent.com".</div>');return}
-      if(v!==lsGet("kb.gclient","")){_tc=null;lsSet("kb.gclient",v)}out('<div class="muted small">Opening Google…</div>');
-      const go=()=>new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"consent"})});
-      (window.google&&google.accounts?go():loadGis().then(()=>{out('<div class="muted small">Ready. Tap Connect again.</div>');return null}))
-        .then(tok=>{if(!tok)return;lsSet("kb.gon",true);lsSet("kb.gStamp",-1);out('<div class="muted small">Backing up…</div>');return driveBackupNow(false).then(()=>{closeSheet();render();toast("Google Drive connected. First backup done.")})})
-        .catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
-    const gn=$("#gnow");if(gn)gn.onclick=()=>{out('<div class="muted small">Backing up…</div>');lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>{closeSheet();render();toast("Backed up to Drive")}).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>'))};
-    const gr=$("#grest");if(gr)gr.onclick=()=>{out('<div class="muted small">Getting data from Drive…</div>');driveRestore().then(n=>out('<div class="banner" style="background:var(--good-soft)">'+n+' entries restored.</div>')).catch(e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message)+'</div>'))};
+    const con=$("#gcon");if(con)con.onclick=()=>{if(!GD.clientId()){out('<div class="banner" style="background:var(--bad-soft)">Add a Google Client ID under Advanced first.</div>');return}closeSheet();signIn()};
+    const cs=$("#gcsave");if(cs)cs.onclick=()=>{const v=$("#gcid").value.trim();if(v&&!/\.apps\.googleusercontent\.com$/.test(v)){out('<div class="banner" style="background:var(--bad-soft)">Client ID must end with "…apps.googleusercontent.com".</div>');return}lsSet("kb.gclient",v);_tc=null;out('<div class="muted small">Saved.</div>')};
+    const gn=$("#gnow");if(gn)gn.onclick=()=>{out('<div class="muted small">Backing up…</div>');lsSet("kb.gStamp",-1);driveBackupNow(true).then(ok=>{closeSheet();render();if(lsGet("kb.gRestore",null))restoreSheet();else if(ok)toast("Backed up to Drive")}).catch(e=>out(bad(e)))};
+    const gr=$("#grest");if(gr)gr.onclick=()=>{out('<div class="muted small">Getting data from Drive…</div>');driveRestore().then(n=>out('<div class="banner" style="background:var(--good-soft)">'+n+' entries restored.</div>')).catch(e=>out(bad(e)))};
+    const go_=$("#gout");if(go_)go_.onclick=()=>signOutSheet();
+    const fo=t=>{const o=$("#gfres");if(o)o.innerHTML=t};
+    const fon=$("#gfon");if(fon)fon.onclick=()=>{lsSet("kb.gfull",true);lsSet("kb.gtok",null);fo('<div class="muted small">Opening Google… allow access to your Drive, then tap Continue.</div>');
+      new Promise((res,rej)=>{_tcCb={res,rej};tokenClient().requestAccessToken({prompt:"consent"})})
+        .then(()=>{if(!(" "+((lsGet("kb.gtok",{})||{}).sc||"")+" ").includes("/auth/drive ")){lsSet("kb.gfull",false);throw new Error("Drive access was not allowed, so the visible copy stays off.")}lsSet("kb.gStamp",-1);return driveBackupNow(false)})
+        .then(()=>{closeSheet();render();toast("Visible copy turned on")}).catch(e=>{lsSet("kb.gfull",false);fo(bad(e))})};
+    const fof=$("#gfoff");if(fof)fof.onclick=()=>{lsSet("kb.gfull",false);_tc=null;closeSheet();render();toast("Visible copy turned off. The private backup stays on.")};
     wireGmail();
-    const go_=$("#goff");if(go_)go_.onclick=()=>{lsSet("kb.gon",false);lsSet("kb.gtok",null);closeSheet();render();toast("Drive backup off")};
   })}
 
 /* ---------- Gmail: add bank / card / UPI alert emails automatically (installed app only) ---------- */
@@ -1388,6 +1469,8 @@ document.addEventListener("click",e=>{
     case "setlimit":limitSheet();break;
     case "smartlim":smartLimitSheet();break;
     case "pdfpw":pdfPwSheet();break;
+    case "signin":signIn();break;
+    case "grestore":restoreSheet();break;
     case "gsync":lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>driveInbox()).then(()=>{render();toast("Synced")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission, tap again":e.message));break;
     case "catlimit":catLimitSheet(id);break;
     case "recurring":recurringSheet();break;
