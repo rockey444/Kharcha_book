@@ -394,7 +394,7 @@ const DEFAULT_CATS=[
 ].map(([id,name,kind,color])=>({id,name,kind,color}));
 const DEFAULT_PMS=["UPI · ICICI credit card","ICICI credit card","UPI · SBI savings account","UPI · SBI credit card","SBI credit card","ICICI RuPay credit card","Amazon Pay","Amazon Pay Balance","UPI AutoPay · PhonePe · SBI","Cash"];
 const KEYWORDS={
- fuel:["petrol","diesel","fuel","hpcl","bpcl","iocl","indian oil","uber","ola","rapido","metro","auto","cab","parking","fastag","toll","पेट्रोल","डीजल","ऑटो","मेट्रो","किराया भाड़ा"],
+ fuel:["petrol","diesel","fuel","hpcl","bpcl","iocl","indian oil","uber","ola","rapido","metro","dmrc","dtc","bus ticket","irctc local","auto","cab","parking","fastag","toll","पेट्रोल","डीजल","ऑटो","मेट्रो","किराया भाड़ा"],
  dining:["zomato","swiggy","dinner","lunch","breakfast","restaurant","cafe","coffee","pizza","burger","dominos","kfc","mcdonald","starbucks","chai","nashta","खाना","होटल","चाय","नाश्ता","समोसा"],
  food:["amrood","amrud","kela","aam ","seb","santra","phal","fal ","anda","ande","paneer","aloo","pyaaz","tamatar","अमरूद","केला","केले","आम","सेब","संतरा","फल","सब्ज़ी","आलू","प्याज","टमाटर","अंडे","पनीर","किराना","grocery","groceries","blinkit","zepto","bigbasket","instamart","dmart","milk","doodh","sabzi","vegetable","fruit","kirana","atta","दूध","सब्जी","राशन","ration"],
  shopping:["phone","mobile","laptop","tv ","watch","headphone","earbuds","फ़ोन","फोन","मोबाइल","जूते","कपड़े","amazon","flipkart","myntra","ajio","meesho","nykaa","clothes","shirt","shoes","kapde","कपड़े"],
@@ -1110,7 +1110,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.14.5",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.14.6",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
@@ -1227,7 +1227,7 @@ function addFlow(type){txSheet({type:type||"expense"},true,window.__PWA?'<button
 /* ---------- add from a payment screenshot (Claude reads the image) ---------- */
 const SHOT_SYS="You read screenshots of Indian payment apps (Google Pay, PhonePe, Paytm, BHIM, bank apps, card or SMS screens). Return ONLY one JSON object, no other text: {\"is_payment\":true|false,\"status\":\"success|failed|pending\",\"direction\":\"paid|received|refund\",\"amount\":number in INR without commas,\"payee\":\"person or shop the money went to (or came from, if received)\",\"upi_id\":\"\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"app\":\"Google Pay, PhonePe, ...\",\"bank\":\"the user's own bank or card issuer, e.g. SBI, ICICI, HDFC\",\"last4\":\"user's account or card last digits\",\"is_card\":true|false,\"txn_id\":\"UPI transaction ID or reference\",\"note\":\"any message on the payment\",\"category_hint\":\"food, fuel, shopping, rent, medicine, travel... if obvious, else empty\"}. Use empty strings when something is not shown. If several payments are shown, use the most prominent one. Dates on screen like '2 Dec 2026, 1:15 pm' must become 2026-12-02 and 13:15.";
 async function shotRead(img,hint){const b64=shotCanvas(img,1000,false).toDataURL("image/jpeg",0.85).split(",")[1];const client=await claudeClient();
-  const m=await client.messages.create({model:"claude-haiku-5-5",max_tokens:600,system:SHOT_SYS,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},{type:"text",text:"Read this payment screenshot. Today is "+todayStr()+"."+(hint?"\nText found on the phone (may have OCR mistakes, the rupee sign is often misread):\n"+hint.slice(0,1500):"")}]}]});
+  const m=await client.messages.create({model:"claude-haiku-5-5",max_tokens:4000,output_config:{effort:"low"},system:SHOT_SYS,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},{type:"text",text:"Read this payment screenshot. Today is "+todayStr()+"."+(hint?"\nText found on the phone (may have OCR mistakes, the rupee sign is often misread):\n"+hint.slice(0,1500):"")}]}]});
   const txt=(m.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("");const j=txt.match(/\{[\s\S]*\}/);if(!j)throw new Error("Could not read the screenshot");return JSON.parse(j[0])}
 /* free, on-phone reading first (Tesseract OCR); Claude Haiku only when unsure */
 function shotImg(file){const url=URL.createObjectURL(file);return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error("Could not open the image"));i.src=url}).finally(()=>setTimeout(()=>URL.revokeObjectURL(url),1000))}
@@ -1238,7 +1238,13 @@ function shotCanvas(img,max,ocr){const k=Math.min(1,max/Math.max(img.width,img.h
 let _tessP=null;
 function loadTess(){if(window.Tesseract)return Promise.resolve();if(!_tessP)_tessP=new Promise((res,rej)=>{const s=document.createElement("script");s.src="ocr/tesseract.min.js";s.onload=res;s.onerror=()=>{_tessP=null;rej(new Error("ocr_load"))};document.head.appendChild(s)});return _tessP}
 async function shotOcr(img){await loadTess();const w=await Tesseract.createWorker("eng",1,{workerPath:"ocr/worker.min.js",corePath:"ocr/",langPath:"ocr/",gzip:true,workerBlobURL:false});
-  try{const r=await w.recognize(shotCanvas(img,1600,true));return r.data.lines.map(l=>({t:l.text.replace(/\s+/g," ").trim(),h:l.bbox.y1-l.bbox.y0})).filter(l=>l.t)}finally{w.terminate()}}
+  try{const c=shotCanvas(img,3200,true),r=await w.recognize(c),g=c.getContext("2d");
+    /* the English OCR model has no ₹ glyph, so it reads ₹ as 2, 3, F, X... Look at the first character's shape: ₹ has two flat bars at the top */
+    const fix=wd=>{const t=wd.text;if(!/^\S\d*[\d,]*(\.\d+)?$/.test(t)||!/\d/.test(t.slice(1))||!wd.symbols||!wd.symbols[0])return t;return isRupeeGlyph(g,wd.symbols[0].bbox)?"₹"+t.slice(1):t};
+    return r.data.lines.map(l=>({t:(l.words&&l.words.length?l.words.map(fix).join(" "):l.text).replace(/\s+/g," ").trim(),h:l.bbox.y1-l.bbox.y0})).filter(l=>l.t)}finally{w.terminate()}}
+function isRupeeGlyph(g,bb){const W=bb.x1-bb.x0,H=bb.y1-bb.y0;if(W<4||H<10)return false;const d=g.getImageData(bb.x0,bb.y0,W,H).data;let mn=255,mx=0;for(let i=0;i<d.length;i+=4){if(d[i]<mn)mn=d[i];if(d[i]>mx)mx=d[i]}if(mx-mn<60)return false;const th=(mn+mx)/2;
+  const rows=[];for(let y=0;y<H;y++){let k=0;for(let x=0;x<W;x++)if(d[(y*W+x)*4]<th)k++;rows.push(k/W)}
+  let y=0;while(y<H&&rows[y]<0.8)y++;if(y>H*0.2||y>=H)return false;while(y<H&&rows[y]>=0.8)y++;let lo=1;while(y<H&&rows[y]<0.8){if(rows[y]<lo)lo=rows[y];y++}return y<H&&y<=H*0.5&&lo<0.6}
 const MONS=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
 function shotParse(lines){
   const txt=lines.map(l=>l.t).join("\n"),low=txt.toLowerCase(),d={is_payment:false,status:"success",direction:"paid",amount:0,payee:"",upi_id:"",date:"",time:"",app:"",bank:"",last4:"",is_card:false,txn_id:"",note:"",category_hint:""};
