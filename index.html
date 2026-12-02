@@ -675,7 +675,7 @@ function lockResetDone(){lsSet("kb.lock",null);lsSet("kb.lockFail",{n:0,t:0});un
 function lockDots(){const d=$("#lkdots");if(d)d.querySelectorAll("i").forEach((x,i)=>x.classList.toggle("f",i<_lkPin.length))}
 /* a refresh soon after unlocking should not lock again: remember the last unlocked moment for this app session (sessionStorage ends when the app is closed) */
 function lkMark(){if(_locked||!lockOn())return;try{sessionStorage.setItem("kb.lkActive",String(Date.now()))}catch(e){}}
-function lkGrace(){try{const t=+sessionStorage.getItem("kb.lkActive")||0;return t>0&&Date.now()-t<Math.max(lockAfter(),120)*1000}catch(e){return false}}
+function lkGrace(){try{const t=+sessionStorage.getItem("kb.lkActive")||0;return t>0&&Date.now()-t<Math.max(lockAfter(),180)*1000}catch(e){return false}}
 addEventListener("pagehide",lkMark);
 function unlock(){_locked=false;_lkPin="";setTimeout(lkMark,0);clearTimeout(_lkAutoT);const el=$("#lockscr");if(el)el.remove();if(!$("#scrim"))document.body.style.overflow=""}
 async function lockTry(){const st0=lsGet("kb.lockFail",{n:0,t:0});const msg=$("#lkmsg");if(st0.n>=5&&Date.now()-st0.t<30000){msg.textContent="Too many tries. Wait "+Math.ceil((30000-(Date.now()-st0.t))/1000)+" seconds.";_lkPin="";lockDots();return}
@@ -1120,7 +1120,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.14.3",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.14.4",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
