@@ -278,6 +278,7 @@ const PLAN_FEATURES=[
   {id:"shot",     name:"Add from a payment screenshot (read on the phone)", free:true, pro:true},
   {id:"backup",   name:"Automatic backup to your Google Drive",          free:true, pro:true},
   {id:"limits",   name:"Category limits and budget",                     free:true, pro:true},
+  {id:"alerts",   name:"Budget alerts at 80% and 100%",                  free:true, pro:true},
   {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
   {id:"export",   name:"Excel export",                                   free:false,pro:true, freeNote:"This month only", proNote:"Any date range"},
   {id:"aiShot",   name:"AI help to read unclear screenshots",            free:false,pro:true, proNote:"Up to 50 a month"},
@@ -413,6 +414,43 @@ function upcomingAmt(m,catId){return r2(schedFor(m).filter(s=>(s.status==="due"|
 function recurringForCat(m,catId){return r2(schedFor(m).filter(s=>s.r.cat===catId&&s.status!=="skip"&&(s.r.type||"expense")==="expense").reduce((a,s)=>a+(+s.r.amount||0),0))}
 function catLimit(m,catId){const b=+(st().budget.cats||{})[catId]||0;const rc=recurringForCat(m,catId);return {base:b,rec:rc,total:r2(b+rc)}}
 
+/* ---------------- budget alerts (80% / 100%) ---------------- */
+function alertsOn(){return !(st().alerts||{}).off}
+function notifySupported(){return !!(window.__PWA&&"Notification" in window)}
+function notifyOk(){return notifySupported()&&Notification.permission==="granted"&&lsGet("kb.notify",true)}
+async function sysNotify(title,body,tag,url){if(!notifyOk())return false;
+  try{const o={body,tag:tag||"kb",icon:"icon-192.png",badge:"icon-192.png",data:{url:url||"./"}};const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();
+    if(r&&r.showNotification){await r.showNotification(title,o);return true}new Notification(title,o);return true}catch(e){return false}}
+function budgetState(m){const out=[];const bc=byCat(monthTx(m));
+  for(const c of cats("expense")){const L=catLimit(m,c.id).total;if(!L)continue;const sp=(bc.find(x=>x.id===c.id)||{v:0}).v;out.push({k:c.id,name:c.name,sp,L,pct:sp/L*100})}
+  const lim=+st().budget.monthly||0;if(lim){const sp=sums(monthTx(m)).net;out.push({k:"_month",name:"Monthly limit",sp,L:lim,pct:sp/lim*100,month:true})}
+  return out}
+function alertLine(x){return x.th>=100?inr(x.sp)+" spent of "+inr(x.L)+(x.sp>x.L?", "+inr(r2(x.sp-x.L))+" over.":", nothing left."):inr(x.sp)+" spent of "+inr(x.L)+", "+inr(r2(x.L-x.sp))+" left."}
+function alertTitle(x){return x.month?(x.th>=100?"Monthly limit reached":"Monthly limit "+Math.floor(x.pct)+"% used"):x.name+": "+(x.th>=100?"limit reached":Math.floor(x.pct)+"% used")}
+let _alT=null;
+function budgetAlertsSoon(){clearTimeout(_alT);_alT=setTimeout(()=>{try{budgetAlerts()}catch(e){}},700)}
+function budgetAlerts(){if(!S.monthsLoaded||!alertsOn())return [];
+  const m=monthOf(todayStr());const fired=lsGet("kb.alerts",{})||{};for(const k in fired)if(k.slice(0,7)!==m)delete fired[k];
+  const hits=[];
+  for(const x of budgetState(m)){const th=x.pct>=100?100:x.pct>=80?80:0;const key=m+"|"+x.k;const was=fired[key]||0;
+    if(th<was){fired[key]=th;continue} /* spend went down (deleted or limit raised): allow the alert again later */
+    if(th>was){fired[key]=th;hits.push(Object.assign({th},x))}}
+  lsSet("kb.alerts",fired);if(!hits.length)return hits;
+  hits.sort((a,b)=>b.th-a.th||b.pct-a.pct);
+  const title=hits.length===1?alertTitle(hits[0]):"Budget alert: "+hits.length+" limits";
+  const body=hits.length===1?alertLine(hits[0]):hits.map(x=>x.month?(x.th>=100?"Monthly limit reached":"Monthly limit at "+Math.floor(x.pct)+"%"):x.name+(x.th>=100?" limit reached":" at "+Math.floor(x.pct)+"%")).join(" · ");
+  sysNotify(title,body,"kb-budget","./#budget");
+  toast(title+". "+(hits.length===1?alertLine(hits[0]):body),"See",()=>{S.tab="budget";try{history.replaceState(history.state,"","#budget")}catch(e){}render();window.scrollTo(0,0)});
+  return hits}
+function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
+  '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
+  '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
+  if(on&&notifySupported()){const p=Notification.permission;
+    if(p==="granted"&&lsGet("kb.notify",true))h+='<div class="row" style="justify-content:space-between;align-items:center;gap:8px"><span class="small">Phone notifications are on.</span><span class="row" style="gap:6px"><button class="btn sm" data-act="notifytest">Test</button><button class="btn sm ghost" data-act="notifyoff">Turn off</button></span></div>';
+    else if(p==="denied")h+='<div class="small" style="color:var(--bad)">Notifications are blocked for this app. To allow them, open Android Settings › Apps › Kharcha Book › Notifications.</div>';
+    else h+='<div class="row" style="justify-content:space-between;align-items:center;gap:8px"><span class="small">Alerts show inside the app. Allow phone notifications to see them in the notification bar too.</span><button class="btn sm primary" data-act="notifyon">Allow notifications</button></div>'}
+  return h+'</section>'}
+
 /* ---------------- categorisation ---------------- */
 function merchantKey(desc){return norm(desc).split(" ").filter(w=>w.length>1&&!/^\d+$/.test(w)).slice(0,2).join(" ")}
 function learnedRules(){
@@ -497,7 +535,7 @@ function saveLocal(){lsSet("kb.local",{months:S.months,settings:S.settings})}
 
 async function writeTxs(list){ // upsert (merge) many txns
   const byM={};for(const t of list){t.updatedAt=Date.now();const m=monthOf(t.date);(byM[m]=byM[m]||{})[t.id]=t;S.months[m]=S.months[m]||{items:{}};S.months[m].items=Object.assign({},S.months[m].items,{[t.id]:t})}
-  bump();render();
+  bump();render();if(byM[monthOf(todayStr())])budgetAlertsSoon();
   if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
   S.pending++;setSync();
   try{for(const m in byM){await queued("m:"+m,async()=>{const ref=monthRef(m);const exists=S.months[m]&&S.months[m]._exists;
@@ -666,6 +704,8 @@ function insightsPanel(){
   const lim=+st().budget.monthly||0;
   const overCats=cats("expense").filter(c=>{const L=catLimit(m,c.id).total;if(!L)return false;const sp=(nowC.find(x=>x.id===c.id)||{v:0}).v;return sp>L});
   if(overCats.length)out.push(["!","var(--bad-soft)","var(--bad)","Over the limit in <b>"+overCats.map(c=>esc(c.name)).join(", ")+"</b>."]);
+  const nearCats=cats("expense").filter(c=>{const L=catLimit(m,c.id).total;if(!L)return false;const sp=(nowC.find(x=>x.id===c.id)||{v:0}).v;return sp>=L*0.8&&sp<=L});
+  if(nearCats.length)out.push(["80","var(--warn-soft)","var(--warn)","Close to the limit (80% or more) in <b>"+nearCats.map(c=>esc(c.name)).join(", ")+"</b>."]);
   const rev=monthTx(m).filter(x=>x.status==="review").length;if(rev)out.push(["?","var(--warn-soft)","var(--warn)","<b>"+rev+"</b> "+(rev>1?"entries need":"entry needs")+" review. They are not counted until you mark them posted."]);
   const dups=monthTx(m).filter(x=>dupOf(x)).length;if(dups)out.push(["2×","var(--bad-soft)","var(--bad)","<b>"+dups+"</b> entries look like duplicates. Check Transactions."]);
   const sugg=suggestRecurring();if(sugg.length)out.push(["↻","var(--brand-soft)","var(--brand)","Found <b>"+sugg.length+"</b> payments that repeat every month. <button class='link' data-act='recurring'>Review</button>"]);
@@ -728,6 +768,7 @@ function viewBudget(){
   for(const x of rows){const pct=x.sp/x.L.total*100;const rem=r2(x.L.total-x.sp);
     h+='<div class="catrow"><div style="min-width:0"><div class="catname"><span class="dot" style="background:'+esc(x.c.color)+'"></span><span>'+esc(x.c.name)+'</span></div><div class="muted small num">'+inr(x.sp)+' spent · '+[x.L.base?inr(x.L.base)+" base":null,x.L.rec?inr(x.L.rec)+" recurring":null].filter(Boolean).join(" + ")+'</div><div class="small num '+(rem<0?"neg":"pos")+'" style="font-weight:600">'+(rem<0?inr(-rem)+" over":inr(rem)+" remaining")+'</div></div><button class="btn sm ghost" data-act="catlimit" data-id="'+esc(x.c.id)+'" style="flex-direction:column;height:auto;padding:6px 8px;align-items:flex-end;gap:0"><span class="muted" style="font-size:11.5px;font-weight:500">Limit</span><span class="num" style="font-size:16px">'+inr(x.L.total)+'</span></button><div class="prog '+(pct>100?"over":pct>80?"warn":"")+'"><i style="width:'+Math.min(100,pct)+'%"></i></div></div>'}
   h+='</section>';
+  h+=alertsPanel();
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
@@ -760,7 +801,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.4.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.5.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -1633,6 +1674,10 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "alerts":saveSettings(s=>{s.alerts=Object.assign({},s.alerts,{off:b.dataset.on!=="1"})});if(b.dataset.on==="1")budgetAlertsSoon();toast(b.dataset.on==="1"?"Budget alerts on":"Budget alerts off");break;
+    case "notifyon":{if(!notifySupported())break;Notification.requestPermission().then(p=>{lsSet("kb.notify",p==="granted");render();if(p==="granted")sysNotify("Notifications are on","You will see budget alerts here.","kb-test","./#budget");else toast("Notifications were not allowed")}).catch(()=>{});break}
+    case "notifyoff":lsSet("kb.notify",false);render();toast("Phone notifications off. Alerts still show in the app.");break;
+    case "notifytest":sysNotify("Test alert","Budget alerts will look like this.","kb-test","./#budget").then(ok=>{if(!ok)toast("Could not show a notification")});break;
     case "setplan":{if(!isAdmin())break;lsSet("kb.adminPlan",b.dataset.plan==="free"?"free":"pro");const sh=!!$("#scrim");if(sh)plansSheet();render();toast("Now showing the app as "+(plan()==="pro"?"Pro":"Free"));if(plan()==="pro"&&gmailDue()&&GD.token())gmailScan(false).then(()=>render()).catch(()=>{});break}
     case "drive":closeSheet();driveSheet();break;
     case "ruledel":saveSettings(s=>{delete s.rules[b.dataset.k]});rulesSheet();break;
@@ -1669,9 +1714,10 @@ window.addEventListener("popstate",()=>{
   else if(l>0){_hIgn++;history.go(-l)}
   try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
