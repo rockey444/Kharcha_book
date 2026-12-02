@@ -260,6 +260,11 @@ textarea.inp{height:auto;min-height:84px;padding:10px 12px;resize:vertical}
 .intro .it-dots i{width:8px;height:8px;border-radius:99px;background:var(--line);transition:width .2s}
 .intro .it-dots i.on{width:22px;background:var(--brand)}
 .intro .it-btns{display:flex;flex-direction:column;gap:8px;padding:0 20px;max-width:420px;width:100%;margin:0 auto}
+.intro .steps{margin:0;padding:0;list-style:none;counter-reset:st;text-align:left;max-width:340px;display:flex;flex-direction:column;gap:12px;font-size:15px;color:var(--ink-2)}
+.intro .steps li:before{content:counter(st);counter-increment:st;flex:none;width:26px;height:26px;border-radius:50%;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font-weight:800;font-size:13px}
+.intro .steps b{color:var(--ink)}
+.intro .kbd{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border-radius:7px;border:1px solid var(--line);background:var(--surface);font-weight:800;color:var(--ink);vertical-align:middle}
+.intro .note{font-size:13px;color:var(--ink-3);max-width:340px}
 /* app lock */
 .lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px calc(env(safe-area-inset-bottom,0px) + 24px);gap:14px;text-align:center}
 .lock .lk-logo{width:60px;height:60px;border-radius:18px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font:800 30px var(--f-display)}
@@ -692,7 +697,35 @@ function introSheet(){let el=$("#intro");if(!el){el=document.createElement("div"
     if(k==="next"){cur=Math.min(INTRO.length-1,cur+1);tr.scrollTo({left:cur*tr.clientWidth,behavior:"smooth"});btns();return}
     lsSet("kb.introSeen",true);el.remove();if(!$("#scrim")&&!_locked)document.body.style.overflow="";if(k==="signin")signIn()};
   document.body.style.overflow="hidden";btns()}
-function introOnce(){if(!window.__PWA||lsGet("kb.introSeen",false))return;if(txList().length){lsSet("kb.introSeen",true);return}introSheet()}
+function introOnce(){if(!window.__PWA||lsGet("kb.introSeen",false)||needInstall())return;if(txList().length){lsSet("kb.introSeen",true);return}introSheet()}
+/* ---------------- install: opened from a link in a browser ---------------- */
+let _bip=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();_bip=e;if($("#intro.inst"))installScreen()});
+window.addEventListener("appinstalled",()=>{_bip=null;lsSet("kb.installed",Date.now());const el=$("#intro.inst");if(el)installDone();render()});
+function isStandalone(){try{return matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches||matchMedia("(display-mode: minimal-ui)").matches||navigator.standalone===true||document.referrer.startsWith("android-app://")}catch(e){return false}}
+function needInstall(){return !!(window.__PWA&&!isStandalone())}
+function platform(){const u=navigator.userAgent||"";const ios=/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1);
+  const inapp=/FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Snapchat|Line\/|Twitter|LinkedInApp|GSA\/|; wv\)/i.test(u);
+  return {ios,inapp,android:/Android/i.test(u),safari:ios&&/Safari/.test(u)&&!/CriOS|FxiOS|EdgiOS/.test(u),samsung:/SamsungBrowser/i.test(u)}}
+const ICON_DOTS='<span class="kbd">⋮</span>',ICON_SHARE='<span class="kbd"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></span>';
+function installSteps(){const P=platform();
+  if(P.inapp)return '<p>This page opened inside another app (like WhatsApp or Instagram), which cannot install apps.</p><ol class="steps"><li><span>Tap '+ICON_DOTS+' or the menu at the top right.</span></li><li><span>Choose <b>Open in Chrome</b>'+(P.ios?' (or <b>Open in Safari</b>)':'')+'.</span></li><li><span>Install it from there.</span></li></ol><button class="btn sm" data-it="copy" style="margin-top:6px">Copy link</button>';
+  if(P.ios)return '<ol class="steps"><li><span>Tap the Share button '+ICON_SHARE+(P.safari?' at the bottom of Safari':'')+'.</span></li><li><span>Scroll and tap <b>Add to Home Screen</b>.</span></li><li><span>Tap <b>Add</b>. Then open Kharcha Book from your home screen.</span></li></ol>'+(P.safari?'':'<p class="note">If you don\'t see Add to Home Screen, open this link in Safari.</p>');
+  return '<ol class="steps"><li><span>Tap '+ICON_DOTS+' at the top right of '+(P.samsung?'Samsung Internet (☰ at the bottom)':'Chrome')+'.</span></li><li><span>Tap <b>Install app</b> or <b>Add to Home screen</b>.</span></li><li><span>Tap <b>Install</b>. Then open Kharcha Book from your home screen.</span></li></ol>'}
+function installScreen(){let el=$("#intro");if(!el){el=document.createElement("div");el.id="intro";document.body.appendChild(el)}
+  el.className="intro inst";el.setAttribute("role","dialog");el.setAttribute("aria-label","Install Kharcha Book");const P=platform();
+  el.innerHTML='<div class="it-top"></div><div class="it-track"><div class="it-card"><div class="it-ic"><img src="icon-192.png" alt="" width="92" height="92" style="border-radius:28px"></div><h2>Install Kharcha Book</h2>'+
+   (_bip&&!P.inapp?'<p>Add it to your home screen with one tap. It opens like a normal app, works offline and keeps your data on your phone.</p>':'<p>Add it to your home screen so it opens like a normal app, works offline and keeps your data on your phone.</p>'+installSteps())+
+   '</div></div><div class="it-btns">'+(_bip&&!P.inapp?'<button class="btn primary block" data-it="install">Install app</button>':'')+'<button class="btn block ghost" data-it="later">Continue in the browser</button></div>';
+  el.onclick=e=>{const b=e.target.closest("[data-it]");if(!b)return;const k=b.dataset.it;
+    if(k==="install"&&_bip){const ev=_bip;ev.prompt();ev.userChoice.then(c=>{if(c&&c.outcome==="accepted"){_bip=null;installDone()}}).catch(()=>{});return}
+    if(k==="copy"){const u=location.origin+location.pathname;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast("Link copied. Paste it in Chrome.")).catch(()=>toast(u));return}
+    if(k==="later"){try{sessionStorage.setItem("kb.instLater","1")}catch(x){}el.remove();if(!$("#scrim")&&!_locked)document.body.style.overflow="";render();return}
+    if(k==="done"){el.remove();document.body.style.overflow=""}};
+  document.body.style.overflow="hidden"}
+function installDone(){const el=$("#intro.inst");if(!el)return;el.querySelector(".it-card").innerHTML='<div class="it-ic" style="background:var(--good-soft);color:var(--good)">✓</div><h2>Installed!</h2><p>Open <b>Kharcha Book</b> from your home screen or app list. You can close this browser tab.</p>';el.querySelector(".it-btns").innerHTML='<button class="btn block ghost" data-it="done">Close</button>'}
+function installOnce(){if(!needInstall())return false;let later=false;try{later=!!sessionStorage.getItem("kb.instLater")}catch(e){}if(later||txList().length)return false;installScreen();return true}
+function installBanner(){if(!needInstall())return "";return '<div class="banner" style="background:var(--brand-soft)"><span style="flex:1;min-width:200px"><b>Install the app.</b> Add Kharcha Book to your home screen so it opens like a normal app.</span><button class="btn sm primary" data-act="install">Install</button></div>'}
 function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
   '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
   '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
@@ -909,6 +942,7 @@ function viewHome(){
     else if(GM.on()&&Object.keys(lsGet("kb.stNeedPw",{})||{}).length)h+='<div class="banner" style="background:var(--warn-soft)"><span style="flex:1;min-width:200px"><b>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement</b> '+(Object.values(lsGet("kb.stNeedPw",{})).includes("wrong")?'PDF did not open with the saved password. Check it again (capital and small letters too).':'PDF is password protected. Enter it once and it will be checked every month on its own.')+'</span><button class="btn sm primary" data-act="pdfpw">Enter password</button></div>';
     else if(!GD.on())h+='<div class="banner"><span style="flex:1;min-width:200px"><b>You are not signed in.</b> Your data lives only on this phone. Sign in with Google once and backups go to your own Drive on their own.</span><button class="btn sm primary" data-act="signin">Sign in with Google</button></div>';
     else if(Date.now()-lsGet("kb.gLast",0)>3*864e5&&lsGet("kb.gErr",""))h+='<div class="banner" style="background:var(--bad-soft)"><span style="flex:1;min-width:200px"><b>Drive backup is stuck.</b> '+esc(lsGet("kb.gErr",""))+'</span><button class="btn sm primary" data-act="drive">Fix</button></div>'}
+  h+=installBanner();
   h+=summaryCard();
   h+='<div class="pagehead"><div><h1>Overview</h1><div class="sub">'+periodName()+'</div></div>'+(S.all?'':'<button class="btn sm" data-act="summary" data-m="'+S.month+'">Summary</button>')+'</div>'+monthBar();
   // hero
@@ -1056,7 +1090,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.11.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.12.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -1930,6 +1964,7 @@ document.addEventListener("click",e=>{
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
     case "intro":introSheet();break;
+    case "install":installScreen();break;
     case "lock":lockSheet();break;
     case "lockafter":lsSet("kb.lock",Object.assign({},lockCfg(),{after:+b.dataset.v}));lockSheet();break;
     case "lockbio":{const c=lockCfg();if(!c)break;if(c.bio){lsSet("kb.lock",Object.assign({},c,{bio:null}));lockSheet();toast("Fingerprint unlock off")}else bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));lockSheet();toast("Fingerprint unlock on")}).catch(()=>toast("Fingerprint was not set up"));break}
@@ -1996,7 +2031,7 @@ window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
 if(lockOn())showLock();
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text"))introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>{r.addEventListener("updatefound",()=>{const w=r.installing;w&&w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller){const b=document.getElementById("toastbox");if(b)b.innerHTML='<div class="toast" role="status"><span>A new version is ready.</span><button onclick="location.reload()">Update</button></div>'}})})}).catch(()=>{}))}</script></body></html>
