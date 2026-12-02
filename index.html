@@ -134,6 +134,8 @@ main{max-width:760px;margin:0 auto;padding-block:14px 120px;padding-left:max(16p
 .tx .ck{width:22px;height:22px;border-radius:7px;border:2px solid var(--line);flex:none;display:grid;place-items:center}
 .tx.sel .ck{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
 .badge{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;text-transform:uppercase;letter-spacing:.04em;margin-left:5px;vertical-align:1px}
+.b-pro{background:#F6E7B8;color:#7A5A00}
+.plantbl{width:100%;border-collapse:collapse;font-size:13.5px}.plantbl th,.plantbl td{padding:9px 6px;border-top:1px solid var(--line);text-align:center;vertical-align:middle}.plantbl th:first-child,.plantbl td:first-child{text-align:left}.plantbl thead th{border-top:0;font-size:12.5px;color:var(--ink-2)}.plantbl .cur{background:var(--brand-soft)}.plantbl thead th.cur{color:var(--brand)}.plantbl tr.hl td{font-weight:700}.plantbl .yes{color:var(--good);font-weight:700}.plantbl .no{color:var(--ink-3)}.plantbl small{display:block;color:var(--ink-3);font-weight:400;font-size:11.5px}
 .b-ref{background:var(--good-soft);color:var(--good)} .b-tr{background:var(--surface-2);color:var(--ink-2)} .b-rev{background:var(--warn-soft);color:var(--warn)} .b-dup{background:var(--bad-soft);color:var(--bad)}
 .dayhead{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--ink-3);padding:12px 2px 2px;text-transform:uppercase;letter-spacing:.04em}
 
@@ -271,6 +273,30 @@ textarea.inp{height:auto;min-height:84px;padding:10px 12px;resize:vertical}
 <script>
 (function(){
 "use strict";
+/* ================= FREE AND PRO PLANS =================
+   Change what each plan gets here, nothing else needs editing.
+   free / pro:  true = included   false = not included   a number = limit (e.g. 3 recurring payments)
+   freeNote / proNote: optional short text shown in the comparison instead of a tick.
+   soon: true = shown as "coming soon".
+   Admin: SHA-256 of the admin's Google email (lower case). Only the admin sees the Free/Pro switch.
+   This check runs on the phone, so it is only for previewing. Real Pro access will come from a server later. */
+const ADMIN_EMAIL_SHA256=["b3082de84ac421ca6711ac013abc3357cf8d25287b246a879abc28ed3bfefdac"];
+const PRO_PRICE="₹49 a month or ₹399 a year";
+const PLAN_FEATURES=[
+  {id:"basics",   name:"Add spends and income, categories, monthly overview", free:true, pro:true},
+  {id:"voice",    name:"Add by voice",                                   free:true, pro:true},
+  {id:"shot",     name:"Add from a payment screenshot (read on the phone)", free:true, pro:true},
+  {id:"backup",   name:"Automatic backup to your Google Drive",          free:true, pro:true},
+  {id:"limits",   name:"Category limits and budget",                     free:true, pro:true},
+  {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
+  {id:"export",   name:"Excel export",                                   free:false,pro:true, freeNote:"This month only", proNote:"Any date range"},
+  {id:"aiShot",   name:"AI help to read unclear screenshots",            free:false,pro:true, proNote:"Up to 50 a month"},
+  {id:"ai",       name:"Claude AI advice in Should I spend?",            free:false,pro:true},
+  {id:"stmt",     name:"Card statement PDF check",                       free:false,pro:true},
+  {id:"gmail",    name:"Spends from Gmail, automatically",               free:false,pro:true},
+  {id:"family",   name:"Shared family book",                             free:false,pro:true, soon:true}
+];
+/* ====================================================== */
 /* ---------------- utilities ---------------- */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -715,21 +741,50 @@ function viewBudget(){
   h+='<section class="panel"><div class="ph"><h2>Scheduled payments</h2><button class="link" data-act="recurring">Manage recurring</button></div>';const sch=schedFor(m);h+=sch.length?sch.map(schedRow).join(""):'<div class="empty">No recurring payments. Add rent, SIPs, subscriptions or EMIs so they are never missed.</div>';h+='</section>';
   return h;
 }
-const APP_VERSION="1.3.0",APP_BUILD="2 Dec 2026";
+/* ---------------- Free / Pro ---------------- */
+function curEmail(){try{return window.__PWA&&GD.on()?String(GD.who().email||"").trim().toLowerCase():""}catch(e){return ""}}
+function isAdmin(){const e=curEmail();const c=lsGet("kb.adm",null);return !!(e&&c&&c.e===e&&c.a)}
+let _admChecking="";
+async function checkAdmin(){const e=curEmail();const c=lsGet("kb.adm",null);if(!e||(c&&c.e===e)||_admChecking===e||!(window.crypto&&crypto.subtle))return;_admChecking=e;
+  try{const h=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(e)))].map(b=>b.toString(16).padStart(2,"0")).join("");const a=ADMIN_EMAIL_SHA256.includes(h);lsSet("kb.adm",{e,a});if(a)render()}catch(x){}_admChecking=""}
+function plan(){if(!window.__PWA)return "pro";if(isAdmin())return lsGet("kb.adminPlan","pro")==="free"?"free":"pro";return "free"}
+function featOf(id){return PLAN_FEATURES.find(f=>f.id===id)}
+function featVal(id){const f=featOf(id);return f?f[plan()]:true}
+function can(id){const v=featVal(id);return v===true||(typeof v==="number"&&v>0)}
+function limitOf(id){const v=featVal(id);return typeof v==="number"?v:v?Infinity:0}
+const proTag='<span class="badge b-pro">Pro</span>';
+function lockTag(id){return can(id)?"":proTag}
+function planCell(f,p){const v=f[p],note=f[p==="free"?"freeNote":"proNote"];if(f.soon&&v)return '<span class="yes">✓</span><small>Coming soon</small>';
+  if(note)return '<small style="color:var(--ink);font-weight:600">'+esc(note)+'</small>';return v?'<span class="yes">✓</span>':'<span class="no">✕</span>'}
+function plansSheet(hl){const p=plan(),adm=isAdmin(),f0=hl&&featOf(hl);
+  openSheet('<div class="shead"><h3>'+(f0&&!can(hl)?"This is a Pro feature":"Free and Pro")+'</h3>'+closeBtn+'</div>'+
+   (f0&&!can(hl)?'<div class="banner" style="background:#F6E7B8;color:#4A3600;margin-bottom:12px"><span><b>'+esc(f0.name)+'</b>'+(f0.freeNote?': '+esc(f0.freeNote.toLowerCase())+' on Free, '+esc((f0.proNote||"all").toLowerCase())+' on Pro.':' is part of Kharcha Book Pro.')+'</span></div>':'')+
+   '<div class="muted small" style="margin-bottom:10px">You are on <b>'+(p==="pro"?"Pro":"Free")+'</b>'+(adm?" (admin preview)":"")+'. Pro will cost '+esc(PRO_PRICE)+'.</div>'+
+   '<table class="plantbl"><thead><tr><th>Feature</th><th class="'+(p==="free"?"cur":"")+'">Free</th><th class="'+(p==="pro"?"cur":"")+'">Pro</th></tr></thead><tbody>'+
+   PLAN_FEATURES.map(f=>'<tr class="'+(f.id===hl?"hl":"")+'"><td>'+esc(f.name)+'</td><td class="'+(p==="free"?"cur":"")+'">'+planCell(f,"free")+'</td><td class="'+(p==="pro"?"cur":"")+'">'+planCell(f,"pro")+'</td></tr>').join("")+'</tbody></table>'+
+   (adm?'<button class="btn primary block" style="margin-top:14px" data-act="setplan" data-plan="'+(p==="pro"?"free":"pro")+'">Preview as '+(p==="pro"?"Free":"Pro")+'</button>':
+     p==="free"?'<button class="btn primary block" style="margin-top:14px" disabled>Upgrade to Pro · coming soon</button>':''))}
+function proGate(id){if(can(id))return true;plansSheet(id);return false}
+function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
+  return '<section class="panel"><div class="ph"><h2>Your plan</h2><span class="badge '+(p==="pro"?"b-pro":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(p==="pro"?"Pro":"Free")+'</span></div>'+
+   (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
+     '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
+   '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
+const APP_VERSION="1.4.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
-  if(window.__PWA)h+=accountPanel();
-  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs")+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI","Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords",(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
-  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel","Pick a date range. Same format as your old app")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
+  if(window.__PWA)h+=accountPanel()+planPanel();
+  h+='<section class="panel morelist">'+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel",can("export")?"Pick a date range. Same format as your old app":"This month on Free. Any date range on Pro")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
   if(S.seed)h+='<section class="panel"><div class="ph"><h2>Old My Expenses data</h2></div><div class="muted small" style="margin-bottom:10px">'+(S.seed.rows||[]).length+' entries from your Excel export. Bringing them in again skips the ones already here.</div><button class="btn" data-act="importSeed">Bring in old data</button></section>';
   return h;
 }
 function render(){
-  setSync();
+  setSync();if(window.__PWA)checkAdmin();
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab===S.tab));
   if(!S.monthsLoaded&&S.mode!=="local"){ $("#main").innerHTML='<div class="loading">Loading your expenses…</div>';return}
   const y=window.scrollY;const active=document.activeElement&&document.activeElement.id;const selStart=active==="q"?$("#q").selectionStart:null;
@@ -864,7 +919,7 @@ async function addFromShot(file){
   try{const img=await shotImg(file);let d=null,how="";let lines=[];
     try{lines=await shotOcr(img);d=shotParse(lines);how="phone"}catch(e){d=null}
     if(!d||!d._sure){
-      if(lsGet("kb.apiKey","")&&navigator.onLine!==false){toast("Not sure about some details, asking Claude Haiku…");try{d=await shotRead(img,lines.map(l=>l.t).join("\n"));how="claude"}catch(e){if(!d||!d.is_payment)throw e}}
+      if(lsGet("kb.apiKey","")&&can("aiShot")&&navigator.onLine!==false){toast("Not sure about some details, asking Claude Haiku…");try{d=await shotRead(img,lines.map(l=>l.t).join("\n"));how="claude"}catch(e){if(!d||!d.is_payment)throw e}}
       else if(d&&d.is_payment){d.status=d.status==="success"?"pending_check":d.status}
       else{toast(lsGet("kb.apiKey","")?"Could not read this screenshot":"Could not read this screenshot on the phone. Add a Claude API key in More → Claude AI for harder ones.");return}}
     if(!d||d.is_payment===false){toast("This doesn't look like a payment screenshot");return}
@@ -979,7 +1034,7 @@ function spendAnalysis(q){
 function cat_(id){return cat(id).name}
 /* ---------- Claude advice ---------- */
 const AI_SYSTEM="You are a careful, friendly personal-finance adviser inside an Indian expense-tracker app. The user asks in Hindi or Hinglish whether to make a purchase. Use ONLY the JSON data given (amounts in INR); never invent numbers. Reply in simple English with rupee amounts in Indian format like ₹1,25,000. Format: first line is the verdict in bold-free plain text: 'Yes', 'Think it over' or 'No' followed by a short reason. Then 3 to 5 short lines starting with '• ' that reason step by step: budget left after this purchase, how this month's pace compares with the last 3 months, how this category compares with usual, how recently they made a similar purchase, and whether they are being extravagant. End with one practical tip starting with 'Tip:'. Under 130 words. No markdown headings, no asterisks.";
-function aiAvailable(){return !!SAMPLE||!!lsGet("kb.apiKey","")}
+function aiAvailable(){return (!!SAMPLE||!!lsGet("kb.apiKey",""))&&can("ai")}
 let _sdk=null;
 async function claudeClient(){const key=lsGet("kb.apiKey","");if(!key)throw {code:"no_key"};if(!_sdk){_sdk=(await import("./anthropic-sdk.mjs")).default}return new _sdk({apiKey:key,dangerouslyAllowBrowser:true})}
 async function askClaude(ctx,onText){
@@ -1070,6 +1125,7 @@ function recurringSheet(){
 function recEditSheet(id){
   const r=Object.assign({id:uid(),name:"",amount:"",cat:"subs",pm:"",freq:"monthly",day:new Date().getDate(),month:new Date().getMonth()+1,start:monthOf(todayStr())+"-01",end:"",active:true,type:"expense",paid:{}},(st().recurring||{})[id]||{},id&&id.name?id:{});
   const isNew=!(st().recurring||{})[r.id];
+  if(isNew&&Object.values(st().recurring||{}).filter(x=>!x.removed).length>=limitOf("recurring")){plansSheet("recurring");return}
   openSheet('<div class="shead"><h3>'+(isNew?"New recurring payment":"Edit recurring payment")+'</h3>'+closeBtn+'</div><form id="rf"><div class="field"><label for="rn">Name</label><input class="inp" id="rn" value="'+esc(r.name)+'" placeholder="e.g. Rent, SIP, Netflix" required></div>'+
    '<div class="grid2"><div class="field"><label for="ra">Amount (₹)</label><input class="inp num" id="ra" inputmode="decimal" value="'+esc(r.amount)+'" required></div><div class="field"><label for="rq">Repeats</label><select class="inp" id="rq">'+[["monthly","Monthly"],["weekly","Weekly"],["quarterly","Every 3 months"],["yearly","Yearly"]].map(([k,l])=>'<option value="'+k+'"'+(r.freq===k?" selected":"")+'>'+l+'</option>').join("")+'</select></div></div>'+
    '<div class="grid2"><div class="field"><label for="rd">Day of month</label><input class="inp num" id="rd" type="number" min="1" max="31" value="'+esc(r.day)+'"></div><div class="field"><label for="rmo">Month (yearly)</label><select class="inp" id="rmo">'+MONL.map((m,i)=>'<option value="'+(i+1)+'"'+(+r.month===i+1?" selected":"")+'>'+m+'</option>').join("")+'</select></div></div>'+
@@ -1166,6 +1222,9 @@ function exportSheet(){const t=todayStr();const firstY=t.slice(0,4)+"-01-01";
   sh.addEventListener("click",e=>{const b=e.target.closest("[data-r]");if(!b)return;sh.querySelectorAll("[data-r]").forEach(x=>x.classList.toggle("on",x===b));const m=monthOf(t);let f,to;
     if(b.dataset.r==="month"){f=m+"-01";to=m+"-"+pad(daysIn(m))}else if(b.dataset.r==="last"){const l=addMonths(m,-1);f=l+"-01";to=l+"-"+pad(daysIn(l))}else if(b.dataset.r==="year"){f=firstY;to=t.slice(0,4)+"-12-31"}else{const all=txList();f=all.length?all[all.length-1].date:firstY;to=all.length?all[0].date:t}
     $("#ef").value=f;$("#et").value=to;cnt()});
+  if(!can("export")){const m=monthOf(t);$("#ef").value=m+"-01";$("#et").value=m+"-"+pad(daysIn(m));$("#ef").disabled=$("#et").disabled=true;cnt();sh.querySelectorAll("[data-r]").forEach(x=>{x.classList.toggle("on",x.dataset.r==="month");if(x.dataset.r!=="month")x.innerHTML+=proTag});
+    sh.insertAdjacentHTML("beforeend",'<div class="muted small" style="margin-top:8px">Free plan exports this month. <button class="link" data-act="plans">Pro</button> exports any date range.</div>');
+    sh.addEventListener("click",e=>{const b=e.target.closest("[data-r]");if(b&&b.dataset.r!=="month"){e.stopImmediatePropagation();plansSheet("export")}},true)}
   $("#ego").onclick=async()=>{if(!window.XLSX){toast("Excel writer didn't load. Check your internet.");return}const f=$("#ef").value,to=$("#et").value;const list=txList().filter(x=>x.date>=f&&x.date<=to).slice().sort((a,b)=>a.date<b.date?1:-1);const s=sums(list);
     const TY={expense:"Expense",income:"Income",refund:"Refund",transfer:"Transfer"};
     const rows=[["Date","Type","Description","Category","Payment method","Source","Status","Amount (INR)","Note"]].concat(list.map(x=>[new Date(x.date+"T00:00:00"),TY[x.type],x.desc,cat(x.cat).name,x.pm||"",x.source||"Manual",x.status==="review"?"In review":"Posted",x.type==="refund"?-x.amount:x.amount,x.notes||""]));
@@ -1343,7 +1402,7 @@ function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=
   })}
 
 /* ---------- Gmail: add bank / card / UPI alert emails automatically (installed app only) ---------- */
-const GM={scope:"https://www.googleapis.com/auth/gmail.readonly",on:()=>GD.on()&&!!lsGet("kb.gmon",false),
+const GM={scope:"https://www.googleapis.com/auth/gmail.readonly",on:()=>GD.on()&&!!lsGet("kb.gmon",false)&&can("gmail"),
   q:'(debited OR "has been debited" OR "was debited" OR spent OR "transaction alert" OR "txn alert" OR "you have paid" OR "payment of" OR "credited to your") -subject:(otp OR statement OR offer OR offers OR "minimum amount" OR "due date" OR reward OR "pre-approved" OR loan OR webinar)'};
 let _gmBusy=false;
 function gmSeen(){return lsGet("kb.gmSeen",[])||[]}
@@ -1496,7 +1555,7 @@ async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true
       if(same.some(o=>Math.abs(new Date(o.date)-new Date(t.date))<=864e5))t.status="review";
       delete t._ts;add.push(t)}
     if(add.length)await writeTxs(add);
-    try{await stmtScan()}catch(e){if(e.message==="need_tap")throw e}
+    if(can("stmt"))try{await stmtScan()}catch(e){if(e.message==="need_tap")throw e}
     lsSet("kb.gmSeen",[...seen].slice(-3000));lsSet("kb.gmLast",Date.now());lsSet("kb.gmErr","");
     if(add.length)toast(add.length+(add.length>1?" spends":" spend")+" added from Gmail"+(add.some(t=>t.status==="review")?" (some in review)":""));
     return add.length}
@@ -1509,7 +1568,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 document.addEventListener("click",()=>{if(!window.__PWA||!gmailDue()||GD.token()||_gmBusy||_driveBusy||$("#scrim"))return;const last=lsGet("kb.gmTry",0);if(Date.now()-last<20*60000)return;lsSet("kb.gmTry",Date.now());gmailScan(true).then(()=>render()).catch(()=>{})},true);
 
 
-function gmailBlock(){const on=GM.on(),last=lsGet("kb.gmLast",0),err=lsGet("kb.gmErr","");const n=txList().filter(t=>t.source==="Gmail").length;
+function gmailBlock(){if(!can("gmail"))return '<h3 style="margin:22px 0 8px">Spends from Gmail, automatically'+proTag+'</h3><div class="muted small" style="margin-bottom:10px">Reads bank, card and UPI alert emails and adds spends on its own. This is a Pro feature.</div><button class="btn block" data-act="plans">See what Pro includes</button>';const on=GM.on(),last=lsGet("kb.gmLast",0),err=lsGet("kb.gmErr","");const n=txList().filter(t=>t.source==="Gmail").length;
   return '<h3 style="margin:22px 0 8px">Spends from Gmail, automatically</h3>'+(on?
     '<div class="banner" style="background:var(--good-soft);margin-bottom:12px"><span><b>On.</b> When the app opens (and every half hour while it is open) your Gmail is checked for new bank, card and UPI alert emails, and spends are added on their own. Last check: '+esc(last?new Date(last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"Not yet")+' · '+n+' entries so far.</span></div>'+(err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:12px">'+esc(err)+'</div>':"")+
     (Object.keys(lsGet("kb.stNeedPw",{})||{}).length?'<div class="banner" style="background:var(--warn-soft);margin-bottom:12px"><span>'+esc(Object.keys(lsGet("kb.stNeedPw",{})).map(b=>b.toUpperCase()).join(", "))+' card statement PDF is password protected. Enter it in "Statement passwords" below.</span></div>':"")+
@@ -1561,7 +1620,7 @@ document.addEventListener("click",e=>{
     case "purgeall":{if(b.dataset.sure){purgeTxs(trashTx());toast("Deleted forever");closeSheet()}else{b.dataset.sure="1";b.textContent="Tap again to confirm"}break}
     case "setlimit":limitSheet();break;
     case "smartlim":smartLimitSheet();break;
-    case "pdfpw":pdfPwSheet();break;
+    case "pdfpw":if(proGate("stmt"))pdfPwSheet();break;
     case "signin":signIn();break;
     case "grestore":restoreSheet();break;
     case "gsync":lsSet("kb.gStamp",-1);driveBackupNow(true).then(()=>driveInbox()).then(()=>{render();toast("Synced")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission, tap again":e.message));break;
@@ -1582,7 +1641,9 @@ document.addEventListener("click",e=>{
     case "pmdel":saveSettings(s=>{s.pms.splice(+b.dataset.i,1)});pmsSheet();break;
     case "pmup":{const i=+b.dataset.i;if(i>0)saveSettings(s=>{const x=s.pms.splice(i,1)[0];s.pms.splice(i-1,0,x)});pmsSheet();break}
     case "rules":rulesSheet();break;
-    case "aikey":aiKeySheet();break;
+    case "aikey":if(proGate("ai"))aiKeySheet();break;
+    case "plans":plansSheet();break;
+    case "setplan":{if(!isAdmin())break;lsSet("kb.adminPlan",b.dataset.plan==="free"?"free":"pro");const sh=!!$("#scrim");if(sh)plansSheet();render();toast("Now showing the app as "+(plan()==="pro"?"Pro":"Free"));if(plan()==="pro"&&gmailDue()&&GD.token())gmailScan(false).then(()=>render()).catch(()=>{});break}
     case "drive":closeSheet();driveSheet();break;
     case "ruledel":saveSettings(s=>{delete s.rules[b.dataset.k]});rulesSheet();break;
     case "trash":trashSheet();break;
