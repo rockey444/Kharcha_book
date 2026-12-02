@@ -291,6 +291,7 @@ const PLAN_FEATURES=[
   {id:"alerts",   name:"Budget alerts at 80% and 100%",                  free:true, pro:true},
   {id:"summary",  name:"Monthly summary report",                         free:true, pro:true},
   {id:"udhaar",   name:"Udhaar: money lent and borrowed, with reminders", free:true, pro:true},
+  {id:"goals",    name:"Savings goals",                                  free:true, pro:true},
   {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
   {id:"export",   name:"Excel export",                                   free:false,pro:true, freeNote:"This month only", proNote:"Any date range"},
   {id:"aiShot",   name:"AI help to read unclear screenshots",            free:false,pro:true, proNote:"Up to 50 a month"},
@@ -549,6 +550,46 @@ function udNotifyDue(){if(!S.monthsLoaded&&!S.settingsLoaded)return;const t=toda
 function udhaarPanel(){const o=udOpen();if(!o.length)return "";const T=udTotals();const due=udDue();
   return '<section class="panel"><div class="ph"><h2>Udhaar</h2><button class="link" data-act="udhaar">Open</button></div><div class="kv"><span>To get back</span><b class="num pos">'+inr(T.get)+'</b></div><div class="kv"><span>To pay back</span><b class="num '+(T.pay?"neg":"")+'">'+inr(T.pay)+'</b></div>'+
    (due.length?'<div style="margin-top:6px">'+due.slice(0,3).map(udRow).join("")+'</div>':'')+'</section>'}
+/* ---------------- savings goals ---------------- */
+function goalList(){const g=st().goals||{};return Object.values(g).filter(x=>x&&!x.removed).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0))}
+function goalSaved(x){return r2(Object.values(x.adds||{}).reduce((a,p)=>a+(+p.amount||0),0))}
+function goalMonth(x,m){return r2(Object.values(x.adds||{}).filter(p=>monthOf(p.date)===m).reduce((a,p)=>a+(+p.amount||0),0))}
+function monthsBetween(a,b){return (+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(5,7)-+a.slice(5,7))}
+function goalPlan(x){const sv=goalSaved(x),left=r2((+x.target||0)-sv),cur=monthOf(todayStr());if(left<=0)return {left:0,txt:"Goal reached!"};
+  if(x.by){const n=Math.max(1,monthsBetween(cur,monthOf(x.by))+1);return {left,per:Math.ceil(left/n),txt:"Save "+inr(Math.ceil(left/n))+" a month to reach it by "+MON[+x.by.slice(5,7)-1]+" "+x.by.slice(0,4)+(x.by<todayStr()?" (date has passed)":"")}}
+  const ms=[1,2,3].map(i=>goalMonth(x,addMonths(cur,-i)));const avg=ms.reduce((a,b)=>a+b,0)/3;
+  if(avg>0){const n=Math.ceil(left/avg);const d=addMonths(cur,n);return {left,txt:"At your usual "+inr(Math.round(avg))+" a month, you reach it around "+MON[+d.slice(5)-1]+" "+d.slice(0,4)}}
+  return {left,txt:inr(left)+" more to go"}}
+function goalCard(x,compact){const sv=goalSaved(x),T=+x.target||1,pct=Math.min(100,sv/T*100),thisM=goalMonth(x,monthOf(todayStr()));const pl=goalPlan(x);
+  return '<div class="catrow" style="grid-template-columns:1fr auto"><div style="min-width:0"><div class="catname"><span>'+esc(x.name)+'</span>'+(sv>=T?' <span class="pill p-paid">Done</span>':'')+'</div><div class="muted small num">'+inr(sv)+' of '+inr(T)+' · '+Math.floor(sv/T*100)+'%'+(compact?'':' · '+(thisM?inr(thisM)+" saved this month":"nothing added this month"))+'</div>'+(compact?'':'<div class="small" style="font-weight:600;color:var('+(pl.left?"--ink-2":"--good")+')">'+esc(pl.txt)+'</div>')+'</div>'+
+   (compact?'<button class="btn sm ghost" data-act="goaledit" data-id="'+esc(x.id)+'">Open</button>':'<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm primary" data-act="goaladd" data-id="'+esc(x.id)+'">+ Add</button><button class="btn sm ghost" data-act="goaledit" data-id="'+esc(x.id)+'" aria-label="Edit">✎</button></div>')+
+   '<div class="prog'+(sv>=T?"":"")+'" style="grid-column:1/-1"><i style="width:'+pct+'%;background:var(--good)"></i></div></div>'}
+function goalsPanel(){const g=goalList();const lm=addMonths(monthOf(todayStr()),-1);const ls=sums(monthTx(lm));const spare=r2(ls.inc-ls.net);
+  let h='<section class="panel"><div class="ph"><h2>Savings goals</h2><button class="btn sm '+(g.length?"":"primary")+'" data-act="goalnew">+ New goal</button></div>';
+  if(!g.length)h+='<div class="empty">Save for something, like ₹50,000 for a bike. Add money to it each month and see how close you are.</div>';
+  else h+=g.map(x=>goalCard(x)).join("")+(ls.inc>0&&spare>0?'<div class="muted small" style="margin-top:8px">In '+MONL[+lm.slice(5)-1]+' you had '+inr(Math.round(spare))+' left after spending.</div>':'');
+  return h+'</section>'}
+function goalsHome(){const g=goalList().filter(x=>goalSaved(x)<(+x.target||0));if(!g.length)return "";return '<section class="panel"><div class="ph"><h2>Savings goals</h2><button class="link" data-tab="budget">See all</button></div>'+g.slice(0,3).map(x=>goalCard(x,true)).join("")+'</section>'}
+function goalEditSheet(id){const ex=(st().goals||{})[id];const x=Object.assign({id:uid(),name:"",target:"",by:"",adds:{},createdAt:Date.now()},ex||{});const isNew=!ex;
+  const adds=Object.values(x.adds||{}).sort((a,b)=>a.date<b.date?1:-1);
+  openSheet('<div class="shead"><h3>'+(isNew?"New savings goal":esc(x.name))+'</h3>'+closeBtn+'</div>'+(isNew?'':goalCard(x)+'<div style="height:10px"></div>')+
+   '<form id="gf"><div class="field"><label for="gn">Saving for</label><input class="inp" id="gn" value="'+esc(x.name)+'" placeholder="e.g. Bike, Emergency fund, Goa trip" required></div>'+
+   '<div class="grid2"><div class="field"><label for="gt">Target (₹)</label><input class="inp num" id="gt" inputmode="decimal" value="'+esc(x.target)+'" placeholder="50000" required></div><div class="field"><label for="gb">By (optional)</label><input class="inp" type="month" id="gb" value="'+esc(x.by?x.by.slice(0,7):"")+'"></div></div>'+
+   (isNew?'<div class="field"><label for="gs">Already saved (optional)</label><input class="inp num" id="gs" inputmode="decimal" placeholder="0"></div>':'')+
+   '<div class="row" style="flex-wrap:nowrap">'+(isNew?"":'<button type="button" class="btn danger" id="gdel" aria-label="Delete">'+ICON.trash+'</button>')+'<button class="btn primary block" style="flex:1">Save</button></div></form>'+
+   (adds.length?'<div class="flabel" style="margin:16px 0 4px">History</div>'+adds.map(a=>'<div class="kv"><span>'+dShort(a.date)+' '+a.date.slice(0,4)+'</span><span class="num '+(a.amount<0?"neg":"")+'">'+(a.amount<0?"−"+inr(-a.amount):inr(a.amount))+' <button type="button" class="link" data-act="gadel" data-id="'+esc(x.id)+'" data-a="'+esc(a.id)+'" aria-label="Remove">✕</button></span></div>').join(""):''),()=>{
+    $("#gf").onsubmit=e=>{e.preventDefault();const t=udNum($("#gt").value);const nm=$("#gn").value.trim();if(!nm){toast("Enter a name");return}if(!(t>0)){toast("Enter a target amount");return}
+      const by=$("#gb").value?$("#gb").value+"-"+pad(daysIn($("#gb").value)):"";const nx=Object.assign({},x,{name:nm,target:t,by,updatedAt:Date.now()});
+      if(isNew){const a0=udNum(($("#gs")||{}).value||"");if(a0>0){const aid=uid();nx.adds={[aid]:{id:aid,date:todayStr(),amount:a0}}}}
+      saveSettings(s=>{s.goals=s.goals||{};s.goals[nx.id]=nx});closeSheet();toast(isNew?"Goal created":"Saved")};
+    const del=$("#gdel");if(del)del.onclick=()=>{saveSettings(s=>{if(s.goals&&s.goals[x.id])s.goals[x.id].removed=true});closeSheet();toast("Goal deleted","Undo",()=>saveSettings(s=>{if(s.goals&&s.goals[x.id])delete s.goals[x.id].removed}))}})}
+function goalAddSheet(id){const x=(st().goals||{})[id];if(!x)return;let sign=1;
+  openSheet('<div class="shead"><h3>'+esc(x.name)+'</h3>'+closeBtn+'</div><div class="seg" id="gas" style="grid-template-columns:1fr 1fr"><button type="button" class="on" data-s="1">Add money</button><button type="button" data-s="-1">Take out</button></div><form id="gaf"><div class="grid2"><div class="field"><label for="gaa">Amount (₹)</label><input class="inp num" id="gaa" inputmode="decimal" required></div><div class="field"><label for="gad">Date</label><input class="inp" type="date" id="gad" value="'+todayStr()+'"></div></div><div class="muted small" style="margin-bottom:12px">'+inr(goalSaved(x))+' saved of '+inr(+x.target)+'. This only tracks the goal; it does not change your spending.</div><button class="btn primary block">Save</button></form>',sh=>{
+    setTimeout(()=>{try{$("#gaa").focus()}catch(e){}},50);
+    sh.querySelectorAll("#gas button").forEach(b=>b.onclick=()=>{sign=+b.dataset.s;sh.querySelectorAll("#gas button").forEach(y=>y.classList.toggle("on",y===b))});
+    $("#gaf").onsubmit=e=>{e.preventDefault();const a=udNum($("#gaa").value);if(!(a>0)){toast("Enter an amount");return}const before=goalSaved(x),aid=uid(),amt=sign>0?a:-Math.min(a,before);
+      saveSettings(s=>{const g=s.goals[id];g.adds=Object.assign({},g.adds,{[aid]:{id:aid,date:$("#gad").value||todayStr(),amount:amt}});g.updatedAt=Date.now()});closeSheet();
+      const after=r2(before+amt);toast(before<+x.target&&after>=+x.target?"🎉 Goal reached: "+x.name+"!":(amt>0?inr(amt)+" added · ":inr(-amt)+" taken out · ")+Math.floor(after/(+x.target)*100)+"% done")}})}
 function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
   '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
   '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
@@ -788,6 +829,7 @@ function viewHome(){
   // insights
   if(!S.all)h+=insightsPanel();
   h+=udhaarPanel();
+  h+=goalsHome();
   // pace + heatmap
   if(!S.all){h+='<section class="panel"><div class="ph"><h2>Spending pace</h2><span class="muted small">cumulative, day by day</span></div>'+paceChart(S.month)+'</section>';
     h+='<section class="panel"><div class="ph"><h2>Daily calendar</h2><span class="muted small">How much you spent each day</span></div>'+heatmap(S.month)+'</section>'}
@@ -870,6 +912,7 @@ function viewBudget(){
   if(lim){const pct=s.net/lim*100;h+='<div class="prog '+(pct>100?"over":pct>80?"warn":"")+'" style="margin-top:12px"><i style="width:'+Math.min(100,pct)+'%"></i></div>';
     const t=todayStr();if(m===monthOf(t)){const left=daysIn(m)-+t.slice(8)+1;const free=lim-s.net-up;h+='<div class="kv" style="margin-top:10px"><span>Still due this month</span><b class="num">'+inr(up)+'</b></div><div class="kv"><span>Free to spend after that</span><b class="num '+(free<0?"neg":"")+'">'+inr(free)+'</b></div><div class="kv"><span>Safe per day ('+left+' days left)</span><b class="num '+(free<0?"neg":"pos")+'">'+inr(Math.max(0,Math.floor(free/left)))+'</b></div>'}}
   h+='<div class="muted small" style="margin-top:10px">Spending counts posted purchases minus refunds. Transfers and entries in review are left out.</div></section>';
+  h+=goalsPanel();
   // category limits
   const bc=byCat(monthTx(m));const rows=cats("expense").map(c=>{const L=catLimit(m,c.id);const sp=(bc.find(x=>x.id===c.id)||{v:0}).v;return {c,L,sp}}).filter(x=>x.L.total>0);
   h+='<section class="panel"><div class="ph"><h2>Category limits</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="smartlim">From past spends</button><button class="btn sm" data-act="catlimit">Set limit</button></div></div>';
@@ -910,7 +953,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.7.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.8.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
@@ -1331,7 +1374,7 @@ async function importSeed(){if(!S.seed)return;const rows=S.seed.rows||[];const {
   toast("Bringing in "+txs.length+" entries…");const r=await importTxs(txs,newCats,pms);
   if(S.seed.settings&&!S.settings){} toast(r.added+" entries added"+(r.skipped?", "+r.skipped+" already here":""));}
 async function restoreData(data){if(!data||!data.kharchaBook)throw new Error("Not a Kharcha Book backup");
-  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(data.settings.udhaar)s.udhaar=Object.assign({},data.settings.udhaar,s.udhaar);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
+  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(data.settings.udhaar)s.udhaar=Object.assign({},data.settings.udhaar,s.udhaar);if(data.settings.goals)s.goals=Object.assign({},data.settings.goals,s.goals);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
   const have=new Set(txList().map(t=>t.id));const txs=(data.transactions||[]).filter(t=>t&&t.id&&!have.has(t.id));if(txs.length)await writeTxs(txs);return txs.length}
 function importSheet(){openSheet('<div class="shead"><h3>Import or restore</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Pick an Excel file exported from My Expenses or from this app, a CSV with Date, Description, Amount columns, or a full backup (.json). Entries already here are skipped.</div><input type="file" id="impf" accept=".xlsx,.xls,.csv,.json" class="inp" style="padding:10px;height:auto">'+(window.__PWA?'<button class="btn block" style="margin-top:10px" data-act="drive">Restore from Google Drive</button>':"")+'<div id="impres" style="margin-top:12px"></div>',()=>{
   $("#impf").onchange=async e=>{const f=e.target.files[0];if(!f)return;const out=$("#impres");out.innerHTML='<div class="muted">Reading '+esc(f.name)+'…</div>';
@@ -1783,6 +1826,10 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "goalnew":goalEditSheet(null);break;
+    case "goaledit":goalEditSheet(id);break;
+    case "goaladd":goalAddSheet(id);break;
+    case "gadel":saveSettings(s=>{const g=s.goals[id];const a=Object.assign({},g.adds);delete a[b.dataset.a];g.adds=a;g.updatedAt=Date.now()});goalEditSheet(id);break;
     case "udhaar":udhaarSheet(!!b.dataset.done);break;
     case "udnew":udEditSheet(null,b.dataset.dir);break;
     case "udedit":udEditSheet(id);break;
