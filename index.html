@@ -1137,9 +1137,9 @@ async function planSync(force){if(!window.__PWA||!STATS.url||!GD.on()||isAdmin()
   const tok=GD.token(),key=c&&c.k;if(!tok&&!key)return;
   _planBusy=true;const was=plan();
   try{const r=tok?await statsRpc("my_plan",{p_token:tok}):await statsRpc("plan_by_key",{p_key:key});const j=await r.json().catch(()=>null);
-    if(!r.ok&&!tok&&/bad key/i.test(JSON.stringify(j||""))){lsSet("kb.plan",{e,plan:"free",req:(c&&c.req)||"none",t:Date.now()});if(was!=="free"){render();toast("You are now on the Free plan.")}}
-    if(r.ok&&j&&j.email===e){lsSet("kb.plan",{e,plan:j.plan==="pro"?"pro":"free",req:j.req||"none",t:Date.now(),k:j.key||key||""});
-      if(was!==j.plan){render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"Pro is on. Enjoy all features.":"You are now on the Free plan.")}
+    if(!r.ok&&!tok&&/bad key/i.test(JSON.stringify(j||""))){lsSet("kb.plan",{e,plan:"free",req:(c&&c.req)||"none",t:Date.now()});if(was!=="free"){render();toast("You're on the Free plan now.")}}
+    if(r.ok&&j&&j.email===e){lsSet("kb.plan",{e,plan:j.plan==="pro"?"pro":"free",req:j.req||"none",t:Date.now(),k:j.key||key||""});userPushSync(false);
+      if(was!==j.plan){render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"🎉 Welcome to Kharcha Book Pro version. Enjoy!":"You're on the Free plan now.")}
       else if(c&&c.req!==j.req){render();if(j.req==="rejected")toast("Your Pro request was not approved.")}}}catch(x){}
   _planBusy=false}
 async function requestPro(){if(!window.__PWA)return;
@@ -1148,9 +1148,9 @@ async function requestPro(){if(!window.__PWA)return;
   try{const tok=await getToken(true);toast("Sending request…");const r=await statsRpc("request_pro",{p_token:tok,p_note:null});const j=await r.json().catch(()=>null);
     if(!r.ok||!j)throw new Error("Could not send the request. Check the internet and try again.");
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
-    render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.")}
+    render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.16.1",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.17.0",APP_BUILD="2 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1215,6 +1215,18 @@ async function admPushSet(on){if(!isAdmin())return;
     lsSet("kb.admPush",!!on);toast(on?"Done. You will get a notification for every new Pro request.":"Pro request notifications are off on this phone.");
     const b=$("#admBody");if(b&&_admRows)b.innerHTML=adminUsersHtml(_admRows)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":(e.message||"Could not turn on notifications"))}}
+// Signed-in user: a push tells this phone the moment the admin changes the plan ("You are now Pro!").
+let _uPushBusy=false;
+async function userPushSync(ask){const c=srvPlan();if(isAdmin()||!c||!c.k||!pushOk()||_uPushBusy)return;
+  if(Notification.permission==="denied"||(!ask&&Notification.permission!=="granted"))return;
+  _uPushBusy=true;
+  try{if(Notification.permission!=="granted"){const perm=await Notification.requestPermission();if(perm!=="granted")return}
+    const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vapidKey(PUSH_VAPID)});
+    const j=sub.toJSON(),mark=c.e+"|"+j.endpoint;if(lsGet("kb.uPush","")===mark)return;
+    const r=await statsRpc("user_push_sub",{p_key:c.k,p_endpoint:j.endpoint,p_p256dh:(j.keys||{}).p256dh||"",p_auth:(j.keys||{}).auth||""});
+    if(r.ok){lsSet("kb.uPush",mark);if(ask)toast("You will get a notification when your request is approved.")}}
+  catch(e){}finally{_uPushBusy=false}}
 let _admPlans=null,_admBusy="";
 async function adminSetPlan(email,act){if(!isAdmin()||_admBusy)return;_admBusy=email;const el=$("#admBody");
   try{const at=await getToken(true);const r=await statsRpc("admin_set_plan",{p_token:at,p_email:email,p_action:act});const j=await r.json().catch(()=>null);
@@ -2149,7 +2161,7 @@ document.addEventListener("click",e=>{
     case "admusers":adminUsersSheet(!!b.dataset.reload);break;
     case "reqpro":requestPro();break;
     case "admpush":admPushSet(b.dataset.on==="1");break;
-    case "plancheck":getToken(true).then(()=>planSync(true)).then(()=>{const c=srvPlan();if(c&&c.req==="pending"&&plan()!=="pro")toast("Still waiting for approval.")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message));break;
+    case "plancheck":userPushSync(true);getToken(true).then(()=>planSync(true)).then(()=>{const c=srvPlan();if(c&&c.req==="pending"&&plan()!=="pro")toast("Still waiting for approval.")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message));break;
     case "admplan":{const em=b.dataset.email,d=b.dataset.do;if(em&&d)adminSetPlan(em,d);break}
     case "admplanadd":{const i=$("#admPlEmail"),em=i&&i.value.trim().toLowerCase();if(!em||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){toast("Type an email first");break}adminSetPlan(em,"pro");break}
     case "admfilter":{_admFilter=b.dataset.f||"all";const el=$("#admBody");if(el&&_admRows)el.innerHTML=adminUsersHtml(_admRows);break}
@@ -2229,7 +2241,7 @@ window.addEventListener("popstate",()=>{
   else if(l>0){_hIgn++;history.go(-l)}
   try{history.replaceState(history.state,"","#"+S.tab)}catch(e){}
 });
-if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h==="admusers"){if(isAdmin()){S.tab="more";render();adminUsersSheet(true)}return}if(h==="udhaar"){udhaarSheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.kbPlan){planSync(true);return}const h=e.data&&e.data.kbNav;if(h==="summary"){summarySheet();return}if(h==="admusers"){if(isAdmin()){S.tab="more";render();adminUsersSheet(true)}return}if(h==="udhaar"){udhaarSheet();return}if(h&&["home","txns","income","budget","more"].includes(h)){S.tab=h;try{history.replaceState(history.state,"","#"+h)}catch(x){}render();window.scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
