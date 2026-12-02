@@ -8,11 +8,13 @@ head_extra='''
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kharcha Book">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
 <meta name="description" content="Personal expense tracker in rupees">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>window.__PWA=true;window.__GCLIENT="866066400886-e6tktbbc1o02m5782hld7vr7q7sh58qg.apps.googleusercontent.com";</script>'''
+<script>window.__PWA=true;window.__GCLIENT="866066400886-e6tktbbc1o02m5782hld7vr7q7sh58qg.apps.googleusercontent.com";window.__GREDIR=false;</script>'''
 reset='<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>'
 body=src[:title_end]+head_extra+src[title_end:]
 ver=hashlib.sha1(body.encode()).hexdigest()[:10]
