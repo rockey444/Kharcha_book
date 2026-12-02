@@ -233,6 +233,23 @@ textarea.inp{height:auto;min-height:84px;padding:10px 12px;resize:vertical}
 .ins{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
 .ins:first-child{border-top:0}
 .ins .ii{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:none;font-weight:800;font-size:13px}
+/* intro */
+.intro{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 0 calc(env(safe-area-inset-bottom,0px) + 18px)}
+.intro .it-top{display:flex;justify-content:flex-end;padding:0 16px}
+.intro .it-track{flex:1;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.intro .it-track::-webkit-scrollbar{display:none}
+.intro .it-card{flex:0 0 100%;scroll-snap-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 28px;gap:14px}
+.intro .it-ic{width:92px;height:92px;border-radius:28px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font:800 40px var(--f-display)}
+.intro .it-ic svg{width:46px;height:46px}
+.intro h2{margin:0;font:800 26px/1.15 var(--f-display);max-width:340px}
+.intro p{margin:0;color:var(--ink-2);font-size:15.5px;line-height:1.5;max-width:340px}
+.intro ul{margin:0;padding:0;list-style:none;text-align:left;max-width:330px;display:flex;flex-direction:column;gap:9px;font-size:15px;color:var(--ink-2)}
+.intro li{display:flex;gap:10px}.intro li b{color:var(--ink)}
+.intro li:before{content:"✓";color:var(--good);font-weight:800}
+.intro .it-dots{display:flex;gap:7px;justify-content:center;margin:12px 0 16px}
+.intro .it-dots i{width:8px;height:8px;border-radius:99px;background:var(--line);transition:width .2s}
+.intro .it-dots i.on{width:22px;background:var(--brand)}
+.intro .it-btns{display:flex;flex-direction:column;gap:8px;padding:0 20px;max-width:420px;width:100%;margin:0 auto}
 /* app lock */
 .lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px calc(env(safe-area-inset-bottom,0px) + 24px);gap:14px;text-align:center}
 .lock .lk-logo{width:60px;height:60px;border-radius:18px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font:800 30px var(--f-display)}
@@ -348,6 +365,7 @@ const ICON={
  wand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20L16 8M14 4v2M20 10h-2M18 6l1.5-1.5M12 6l-1-1"/></svg>',
  swap:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4"/><path d="M3 8h13a4 4 0 0 1 4 4"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8a4 4 0 0 1-4-4"/></svg>',
  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>',
+ chart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>',
  check:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
 };
 const PALETTE=["#0F7B65","#E89B1C","#3D6FD8","#C8413A","#8A5CC7","#2C9FB0","#D2649A","#7A8F2E","#B5651D","#5B6B73","#1F9D55","#A0522D","#6366B8","#C99A06"];
@@ -644,6 +662,27 @@ async function lockSheet(){const c=lockCfg(),on=lockOn(),bio=await bioAvailable(
       lsSet("kb.lock",{salt,hash:await pinHash(pin,salt),len:pin.length,bio:bioId,after:60});closeSheet();render();toast("App lock is on")}}
     const g=$("#lkc");if(g){g.onsubmit=async e=>{e.preventDefault();if(!(await pinCheck($("#lp0").value.trim()))){toast("Current PIN is wrong");return}const pin=val();if(!pin)return;const salt=b64e(crypto.getRandomValues(new Uint8Array(16)));lsSet("kb.lock",Object.assign({},lockCfg(),{salt,hash:await pinHash(pin,salt),len:pin.length}));closeSheet();toast("PIN changed")};
       $("#lkoff").onclick=async()=>{if(!(await pinCheck($("#lp0").value.trim()))){toast("Enter your current PIN to turn the lock off");return}lsSet("kb.lock",null);closeSheet();render();toast("App lock is off")}}})}
+/* ---------------- intro for new users ---------------- */
+const INTRO=[
+ {ic:"₹",h:"Welcome to Kharcha Book",p:"Track every rupee you spend in a few seconds. Free, simple, and your data stays with you."},
+ {ic:ICON.mic,h:"Add spends in seconds",ul:["<b>Speak</b> it: “paid 500 to Ramesh”","<b>Paste a bank SMS</b> and it fills itself in","<b>Share a payment screenshot</b> from GPay or PhonePe"]},
+ {ic:ICON.chart,h:"Stay on budget",ul:["<b>Limits</b> per category, with <b>alerts</b> at 80% and 100%","<b>Daily calendar</b> and spending pace","A <b>monthly summary</b> of where the money went"]},
+ {ic:ICON.swap,h:"Udhaar and savings goals",ul:["<b>Udhaar:</b> who owes you, whom you owe, with reminders","<b>Savings goals</b>, like ₹50,000 for a bike","<b>Recurring</b> rent, EMIs and bills, never missed"]},
+ {ic:ICON.lock,h:"Safe and private",ul:["<b>Backup</b> to your own Google Drive, on its own","<b>App lock</b> with PIN or fingerprint","Long-press the app icon for <b>quick shortcuts</b>"],last:true}];
+function introSheet(){let el=$("#intro");if(!el){el=document.createElement("div");el.id="intro";document.body.appendChild(el)}
+  const signin=window.__PWA&&!GD.on();
+  el.className="intro";el.setAttribute("role","dialog");el.setAttribute("aria-label","Welcome to Kharcha Book");
+  el.innerHTML='<div class="it-top"><button class="btn sm ghost" data-it="skip">Skip</button></div><div class="it-track" id="ittrack">'+INTRO.map(c=>'<div class="it-card"><div class="it-ic">'+c.ic+'</div><h2>'+esc(c.h)+'</h2>'+(c.p?'<p>'+esc(c.p)+'</p>':'')+(c.ul?'<ul>'+c.ul.map(x=>'<li><span>'+x+'</span></li>').join("")+'</ul>':'')+'</div>').join("")+'</div>'+
+   '<div class="it-dots" id="itdots">'+INTRO.map((c,i)=>'<i class="'+(i?"":"on")+'"></i>').join("")+'</div><div class="it-btns" id="itbtns"></div>';
+  const tr=$("#ittrack");let cur=0;
+  const btns=()=>{const last=cur===INTRO.length-1;$("#itbtns").innerHTML=last?(signin?'<button class="btn primary block" data-it="signin">Sign in with Google</button><button class="btn block" data-it="done">Start without signing in</button>':'<button class="btn primary block" data-it="done">Start using Kharcha Book</button>'):'<button class="btn primary block" data-it="next">Next</button>';
+    $("#itdots").querySelectorAll("i").forEach((x,i)=>x.classList.toggle("on",i===cur));el.querySelector('[data-it="skip"]').style.visibility=last?"hidden":"visible"};
+  tr.addEventListener("scroll",()=>{const i=Math.round(tr.scrollLeft/Math.max(1,tr.clientWidth));if(i!==cur){cur=Math.max(0,Math.min(INTRO.length-1,i));btns()}},{passive:true});
+  el.onclick=e=>{const b=e.target.closest("[data-it]");if(!b)return;const k=b.dataset.it;
+    if(k==="next"){cur=Math.min(INTRO.length-1,cur+1);tr.scrollTo({left:cur*tr.clientWidth,behavior:"smooth"});btns();return}
+    lsSet("kb.introSeen",true);el.remove();if(!$("#scrim")&&!_locked)document.body.style.overflow="";if(k==="signin")signIn()};
+  document.body.style.overflow="hidden";btns()}
+function introOnce(){if(!window.__PWA||lsGet("kb.introSeen",false))return;if(txList().length){lsSet("kb.introSeen",true);return}introSheet()}
 function alertsPanel(){const on=alertsOn();let h='<section class="panel"><div class="ph"><h2>Budget alerts</h2><span class="badge '+(on?"b-ref":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(on?"On":"Off")+'</span></div>'+
   '<div class="muted small" style="margin-bottom:10px">Get an alert when a category limit or the monthly limit reaches 80% and again at 100%. Each alert comes once a month.</div>'+
   '<div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(on?"on":"")+'" data-act="alerts" data-on="1">Alerts on</button><button class="'+(on?"":"on")+'" data-act="alerts" data-on="0">Alerts off</button></div>';
@@ -1007,13 +1046,13 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.10.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.11.0",APP_BUILD="2 Dec 2026";
 function viewMore(){
   const n=txList().length,tr=trashTx().length;
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
   if(window.__PWA)h+=accountPanel()+planPanel();
-  h+='<section class="panel morelist">'+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + fingerprint":"PIN"):"Off · ask for a PIN or fingerprint"):"")+(window.__PWA?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+item("intro",ICON.q,"What this app can do","A quick tour of the features")+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + fingerprint":"PIN"):"Off · ask for a PIN or fingerprint"):"")+(window.__PWA?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel",can("export")?"Pick a date range. Same format as your old app":"This month on Free. Any date range on Pro")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. Uninstalling the app or clearing Chrome's site data removes it, so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
@@ -1880,6 +1919,7 @@ document.addEventListener("click",e=>{
     case "rules":rulesSheet();break;
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
+    case "intro":introSheet();break;
     case "lock":lockSheet();break;
     case "lockafter":lsSet("kb.lock",Object.assign({},lockCfg(),{after:+b.dataset.v}));lockSheet();break;
     case "lockbio":{const c=lockCfg();if(!c)break;if(c.bio){lsSet("kb.lock",Object.assign({},c,{bio:null}));lockSheet();toast("Fingerprint unlock off")}else bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));lockSheet();toast("Fingerprint unlock on")}).catch(()=>toast("Fingerprint was not set up"));break}
@@ -1946,6 +1986,6 @@ window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
 if(lockOn())showLock();
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const act=new URLSearchParams(location.search).get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text"))introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
