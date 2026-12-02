@@ -1089,7 +1089,7 @@ let _admChecking="";
 async function checkAdmin(){const e=curEmail();const c=lsGet("kb.adm",null);if(!e||(c&&c.e===e)||_admChecking===e||!(window.crypto&&crypto.subtle))return;_admChecking=e;
   try{const h=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(e)))].map(b=>b.toString(16).padStart(2,"0")).join("");const a=ADMIN_EMAIL_SHA256.includes(h);lsSet("kb.adm",{e,a});if(a)render()}catch(x){}_admChecking=""}
 function srvPlan(){const e=curEmail(),c=lsGet("kb.plan",null);return e&&c&&c.e===e?c:null}
-function plan(){if(!window.__PWA)return "pro";if(isAdmin())return lsGet("kb.adminPlan","pro")==="free"?"free":"pro";const c=srvPlan();return c&&c.plan==="pro"?"pro":"free"}
+function plan(){if(!window.__PWA)return "pro";if(isAdmin())return lsGet("kb.adminPlan","pro")==="free"?"free":"pro";const c=srvPlan();return c&&c.plan==="pro"&&(c.k||Date.now()-c.t<3600000)?"pro":"free"}
 function featOf(id){return PLAN_FEATURES.find(f=>f.id===id)}
 function featVal(id){const f=featOf(id);return f?f[plan()]:true}
 function can(id){const v=featVal(id);return v===true||(typeof v==="number"&&v>0)}
@@ -1119,12 +1119,14 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
 /* Server plan: read my plan, send a Pro request. The server checks the Google token itself. */
 let _planBusy=false;
 async function planSync(force){if(!window.__PWA||!STATS.url||!GD.on()||isAdmin()||_planBusy||!navigator.onLine)return;
+  // Checked on every open and every return to the app (at most once a minute), so a change by the admin shows up at once.
   const e=curEmail(),c=srvPlan(),age=Date.now()-((c&&c.t)||0);
-  if(!force&&c&&age<(c.req==="pending"?120000:1800000))return;
-  const tok=GD.token();if(!tok)return;
-  _planBusy=true;
-  try{const r=await statsRpc("my_plan",{p_token:tok});const j=await r.json().catch(()=>null);
-    if(r.ok&&j&&j.email===e){const was=c?c.plan:"free";lsSet("kb.plan",{e,plan:j.plan==="pro"?"pro":"free",req:j.req||"none",t:Date.now()});
+  if(!force&&c&&age<60000)return;
+  const tok=GD.token(),key=c&&c.k;if(!tok&&!key)return;
+  _planBusy=true;const was=plan();
+  try{const r=tok?await statsRpc("my_plan",{p_token:tok}):await statsRpc("plan_by_key",{p_key:key});const j=await r.json().catch(()=>null);
+    if(!r.ok&&!tok&&/bad key/i.test(JSON.stringify(j||""))){lsSet("kb.plan",{e,plan:"free",req:(c&&c.req)||"none",t:Date.now()});if(was!=="free"){render();toast("You are now on the Free plan.")}}
+    if(r.ok&&j&&j.email===e){lsSet("kb.plan",{e,plan:j.plan==="pro"?"pro":"free",req:j.req||"none",t:Date.now(),k:j.key||key||""});
       if(was!==j.plan){render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"Pro is on. Enjoy all features.":"You are now on the Free plan.")}
       else if(c&&c.req!==j.req){render();if(j.req==="rejected")toast("Your Pro request was not approved.")}}}catch(x){}
   _planBusy=false}
@@ -1133,10 +1135,10 @@ async function requestPro(){if(!window.__PWA)return;
   if(!STATS.url){toast("Not available yet");return}
   try{const tok=await getToken(true);toast("Sending request…");const r=await statsRpc("request_pro",{p_token:tok,p_note:null});const j=await r.json().catch(()=>null);
     if(!r.ok||!j)throw new Error("Could not send the request. Check the internet and try again.");
-    lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now()});
+    lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.")}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.15.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.15.1",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
