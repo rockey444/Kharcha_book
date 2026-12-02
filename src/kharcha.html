@@ -1125,9 +1125,9 @@ async function planSync(force){if(!window.__PWA||!STATS.url||!GD.on()||isAdmin()
   const tok=GD.token(),key=c&&c.k;if(!tok&&!key)return;
   _planBusy=true;const was=plan();
   try{const r=tok?await statsRpc("my_plan",{p_token:tok}):await statsRpc("plan_by_key",{p_key:key});const j=await r.json().catch(()=>null);
-    if(!r.ok&&!tok&&/bad key/i.test(JSON.stringify(j||""))){lsSet("kb.plan",{e,plan:"free",req:(c&&c.req)||"none",t:Date.now()});if(was!=="free"){render();toast("You are now on the Free plan.")}}
+    if(!r.ok&&!tok&&/bad key/i.test(JSON.stringify(j||""))){lsSet("kb.plan",{e,plan:"free",req:(c&&c.req)||"none",t:Date.now()});if(was!=="free"){render();toast("You're on the Free plan now.")}}
     if(r.ok&&j&&j.email===e){lsSet("kb.plan",{e,plan:j.plan==="pro"?"pro":"free",req:j.req||"none",t:Date.now(),k:j.key||key||""});userPushSync(false);
-      if(was!==j.plan){render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"Pro is on. Enjoy all features.":"You are now on the Free plan.")}
+      if(was!==j.plan){render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"🎉 Welcome to Kharcha Book Pro! You're on the Pro plan now.":"You're on the Free plan now.")}
       else if(c&&c.req!==j.req){render();if(j.req==="rejected")toast("Your Pro request was not approved.")}}}catch(x){}
   _planBusy=false}
 async function requestPro(){if(!window.__PWA)return;
