@@ -661,7 +661,11 @@ function lockBioAuto(){clearTimeout(_lkAutoT);const go=()=>{if(_locked&&document
   else{const once=()=>{window.removeEventListener("focus",once);document.removeEventListener("visibilitychange",vis);_lkAutoT=setTimeout(go,150)};const vis=()=>{if(document.visibilityState==="visible")once()};window.addEventListener("focus",once);document.addEventListener("visibilitychange",vis)}}
 function lockResetDone(){lsSet("kb.lock",null);lsSet("kb.lockFail",{n:0,t:0});unlock();toast("App lock removed. Set a new PIN in More › App lock.")}
 function lockDots(){const d=$("#lkdots");if(d)d.querySelectorAll("i").forEach((x,i)=>x.classList.toggle("f",i<_lkPin.length))}
-function unlock(){_locked=false;_lkPin="";clearTimeout(_lkAutoT);const el=$("#lockscr");if(el)el.remove();if(!$("#scrim"))document.body.style.overflow=""}
+/* a refresh soon after unlocking should not lock again: remember the last unlocked moment for this app session (sessionStorage ends when the app is closed) */
+function lkMark(){if(_locked||!lockOn())return;try{sessionStorage.setItem("kb.lkActive",String(Date.now()))}catch(e){}}
+function lkGrace(){try{const t=+sessionStorage.getItem("kb.lkActive")||0;return t>0&&Date.now()-t<Math.max(lockAfter(),120)*1000}catch(e){return false}}
+addEventListener("pagehide",lkMark);
+function unlock(){_locked=false;_lkPin="";setTimeout(lkMark,0);clearTimeout(_lkAutoT);const el=$("#lockscr");if(el)el.remove();if(!$("#scrim"))document.body.style.overflow=""}
 async function lockTry(){const st0=lsGet("kb.lockFail",{n:0,t:0});const msg=$("#lkmsg");if(st0.n>=5&&Date.now()-st0.t<30000){msg.textContent="Too many tries. Wait "+Math.ceil((30000-(Date.now()-st0.t))/1000)+" seconds.";_lkPin="";lockDots();return}
   _lkBusy=true;const ok=await pinCheck(_lkPin);_lkBusy=false;
   if(ok){lsSet("kb.lockFail",{n:0,t:0});unlock();const c=lockCfg();if(c&&!c.bio&&!lsGet("kb.bioAsk",false))bioAvailable().then(a=>{if(!a)return;lsSet("kb.bioAsk",true);toast("Unlock with "+BIO+" next time?","Turn on",()=>bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));toast(BIOC+" unlock on")}).catch(()=>toast(BIOC+" was not set up")))});return}
@@ -674,7 +678,7 @@ function lockForgot(){const m=$("#lkmsg");const em=GD.on()?GD.who().email:"";
   if(G_REDIRECT){gRedirect({prompt:"select_account",login_hint:em},"lockreset","openid email");return}
   loadGis().then(()=>{const tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:"openid email",prompt:"select_account",login_hint:em,callback:async r=>{try{if(!r||!r.access_token)throw 0;const j=await (await fetch("https://www.googleapis.com/oauth2/v3/userinfo",{headers:{Authorization:"Bearer "+r.access_token}})).json();
       if(String(j.email||"").toLowerCase()===em.toLowerCase()){lockResetDone()}else{m.style.color="";m.textContent="That is a different Google account. Use "+em+"."}}catch(e){m.style.color="";m.textContent="Could not check your Google account. Try again."}},error_callback:()=>{m.style.color="";m.textContent="Google sign-in was closed."}});tc.requestAccessToken()}).catch(e=>{m.style.color="";m.textContent=e.message})}
-document.addEventListener("visibilitychange",()=>{if(!lockOn())return;if(document.visibilityState==="hidden")_lkHid=Date.now();else if(_lkHid&&Date.now()-_lkHid>=lockAfter()*1000)showLock()});
+document.addEventListener("visibilitychange",()=>{if(!lockOn())return;if(document.visibilityState==="hidden"){_lkHid=Date.now();lkMark()}else if(_lkHid&&Date.now()-_lkHid>=lockAfter()*1000)showLock()});
 function pinInputs(){return '<div class="grid2"><div class="field"><label for="lp1">New PIN (4 to 6 digits)</label><input class="inp num" id="lp1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div><div class="field"><label for="lp2">PIN again</label><input class="inp num" id="lp2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div></div>'}
 async function lockSheet(){const c=lockCfg(),on=lockOn(),bio=await bioAvailable();const af=lockAfter();
   let h='<div class="shead"><h3>App lock</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Ask for a PIN'+(bio?" or "+BIO:"")+' when Kharcha Book opens. The lock is only on this phone; it is not part of your backup.</div>';
@@ -1104,7 +1108,7 @@ function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.14.2",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.14.3",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
@@ -2114,7 +2118,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",e=
 window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h=location.hash.slice(1);if(["home","txns","income","budget","more"].includes(h)&&h!==S.tab){S.tab=h;render()}});
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
-if(lockOn())showLock();
+if(lockOn()&&!lkGrace())showLock();
 render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_gRet)setTimeout(()=>gAfter(_gRet),400);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
