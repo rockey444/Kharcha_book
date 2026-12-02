@@ -714,8 +714,16 @@ function introSheet(){let el=$("#intro");if(!el){el=document.createElement("div"
   tr.addEventListener("scroll",()=>{const i=Math.round(tr.scrollLeft/Math.max(1,tr.clientWidth));if(i!==cur){cur=Math.max(0,Math.min(INTRO.length-1,i));btns()}},{passive:true});
   el.onclick=e=>{const b=e.target.closest("[data-it]");if(!b)return;const k=b.dataset.it;
     if(k==="next"){cur=Math.min(INTRO.length-1,cur+1);tr.scrollTo({left:cur*tr.clientWidth,behavior:"smooth"});btns();return}
-    lsSet("kb.introSeen",true);el.remove();if(!$("#scrim")&&!_locked)document.body.style.overflow="";if(k==="signin")signIn()};
+    lsSet("kb.introSeen",true);el.remove();if(!$("#scrim")&&!_locked)document.body.style.overflow="";if(k==="signin")signIn();else setTimeout(notifAskOnce,700)};
   document.body.style.overflow="hidden";btns()}
+/* Ask for notification permission early (once; again 7 days after "Not now"). */
+function notifAskOnce(){try{if(!notifySupported()||Notification.permission!=="default"||_locked||$("#intro")||$("#scrim")||$("#lockscr"))return;
+  const t=lsGet("kb.notifAsked",0);if(t&&Date.now()-t<7*86400000)return;lsSet("kb.notifAsked",Date.now());
+  openSheet('<div class="shead"><h3>🔔 Turn on notifications</h3>'+closeBtn+'</div><div class="muted" style="margin-bottom:12px">Kharcha Book can tell you when something needs your attention:</div>'+
+   '<ul class="small" style="margin:0 0 14px 18px;padding:0;line-height:1.7"><li>Budget alerts when you reach 80% or 100%</li><li>Udhaar reminders on the due date</li><li>Your plan, like the moment Pro is turned on</li></ul>'+
+   '<button class="btn primary block" id="nfyes">Allow notifications</button><button class="btn ghost block" style="margin-top:8px" id="nfno">Not now</button>',()=>{
+    $("#nfno").onclick=()=>closeSheet();
+    $("#nfyes").onclick=()=>{Notification.requestPermission().then(p=>{closeSheet();if(p==="granted"){lsSet("kb.notify",true);lsSet("kb.notifAsked",0);userPushSync(false);render();toast("Notifications are on.")}else toast("Okay. You can turn them on later in Budget alerts.")}).catch(()=>closeSheet())}})}catch(e){}}
 function introOnce(){if(!window.__PWA||lsGet("kb.introSeen",false)||needInstall())return;if(txList().length){lsSet("kb.introSeen",true);return}introSheet()}
 /* ---------------- install: opened from a link in a browser ---------------- */
 let _bip=null;
@@ -1138,7 +1146,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.17.0",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.17.1",APP_BUILD="2 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1854,7 +1862,7 @@ function signInAfter(){return Promise.resolve().then(()=>{const sc=" "+((lsGet("
     .then(w=>{const prev=lsGet("kb.gowner","");
       if(prev&&w.email&&prev!==w.email&&txList().length)return switchSheet(prev,w.email);
       return finishSignIn()})}
-async function finishSignIn(){const w=GD.who();lsSet("kb.gon",true);lsSet("kb.gowner",w.email);lsSet("kb.gStamp",-1);render();setTimeout(()=>{planSync(true);admPendSync(true)},1500);
+async function finishSignIn(){const w=GD.who();lsSet("kb.gon",true);lsSet("kb.gowner",w.email);lsSet("kb.gStamp",-1);render();setTimeout(()=>{planSync(true);admPendSync(true)},1500);setTimeout(notifAskOnce,5000);
   const done=await driveBackupNow(false).catch(e=>{toast(e.message);return null});render();
   if(lsGet("kb.gRestore",null))restoreSheet();
   else if(done)toast("Signed in as "+(w.email||"your Google account")+". Backup is on.")}
@@ -2234,6 +2242,6 @@ window.addEventListener("hashchange",()=>{if(Date.now()-_hPop<800)return;const h
 {const h=_hash0;if(["home","txns","income","budget","more"].includes(h))S.tab=h}
 {const th=lsGet("kb.theme",null);if(th)document.documentElement.setAttribute("data-theme",th)}
 if(lockOn()&&!lkGrace())showLock();
-render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="admusers"){S.tab="more";setTimeout(()=>{if(isAdmin())adminUsersSheet(true)},500)}if(_gRet)setTimeout(()=>gAfter(_gRet),400);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
+render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(notifAskOnce,4500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="admusers"){S.tab="more";setTimeout(()=>{if(isAdmin())adminUsersSheet(true)},500)}if(_gRet)setTimeout(()=>gAfter(_gRet),400);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
