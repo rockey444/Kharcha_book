@@ -36,7 +36,8 @@ self.addEventListener("fetch",e=>{const r=e.request;
    if(img){const c=await caches.open("kb-share");await c.put("shared-image",new Response(img,{headers:{"content-type":img.type||"image/jpeg"}}));return Response.redirect(new URL("./?shared=image",self.registration.scope).href,303)}
    const p=new URLSearchParams();["title","text","url"].forEach(k=>{const v=f.get(k);if(v)p.set(k,v)});return Response.redirect(new URL("./?"+p.toString(),self.registration.scope).href,303)})());return}
  if(r.method!=="GET")return;const u=new URL(r.url);
- if(r.mode==="navigate"){e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(C).then(c=>c.put("index.html",cp));return res}).catch(()=>caches.match("index.html")));return}
+ if(r.mode==="navigate"){/* open instantly from the cache; fetch the page in the background for next time (a slow mobile network no longer delays opening) */
+  e.respondWith(caches.open(C).then(c=>c.match("index.html").then(m=>{const net=fetch(r).then(res=>{if(res&&res.ok&&res.type==="basic")c.put("index.html",res.clone());return res});if(m){e.waitUntil(net.catch(()=>{}));return m}return net.catch(()=>caches.match("index.html"))})));return}
  if(u.origin===location.origin&&u.pathname.includes("/ocr/")){e.respondWith(caches.open("kb-ocr-1").then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{if(res.ok)c.put(r,res.clone());return res}))));return}
  if(u.origin===location.origin){e.respondWith(caches.match(r,{ignoreSearch:true}).then(m=>m||fetch(r)));return}
  if(u.hostname.endsWith("fonts.googleapis.com")||u.hostname.endsWith("fonts.gstatic.com")){e.respondWith(caches.open(C+"-fonts").then(c=>c.match(r).then(m=>m||fetch(r).then(res=>{c.put(r,res.clone());return res}))))}
