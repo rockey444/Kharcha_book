@@ -313,7 +313,8 @@ textarea.inp{height:auto;min-height:84px;padding:10px 12px;resize:vertical}
    freeNote / proNote: optional short text shown in the comparison instead of a tick.
    soon: true = shown as "coming soon".
    Admin: SHA-256 of the admin's Google email (lower case). Only the admin sees the Free/Pro switch.
-   This check runs on the phone, so it is only for previewing. Real Pro access will come from a server later. */
+   Everyone else: the plan comes from the server (Supabase table "plans"). Users can only ask for Pro;
+   only the admin can approve or change a plan (More > App users). Payment can set it there later. */
 const ADMIN_EMAIL_SHA256=["b3082de84ac421ca6711ac013abc3357cf8d25287b246a879abc28ed3bfefdac"];
 const PRO_PRICE="₹49 a month or ₹399 a year";
 const PLAN_FEATURES=[
@@ -1087,7 +1088,8 @@ function isAdmin(){const e=curEmail();const c=lsGet("kb.adm",null);return !!(e&&
 let _admChecking="";
 async function checkAdmin(){const e=curEmail();const c=lsGet("kb.adm",null);if(!e||(c&&c.e===e)||_admChecking===e||!(window.crypto&&crypto.subtle))return;_admChecking=e;
   try{const h=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(e)))].map(b=>b.toString(16).padStart(2,"0")).join("");const a=ADMIN_EMAIL_SHA256.includes(h);lsSet("kb.adm",{e,a});if(a)render()}catch(x){}_admChecking=""}
-function plan(){if(!window.__PWA)return "pro";if(isAdmin())return lsGet("kb.adminPlan","pro")==="free"?"free":"pro";return "free"}
+function srvPlan(){const e=curEmail(),c=lsGet("kb.plan",null);return e&&c&&c.e===e?c:null}
+function plan(){if(!window.__PWA)return "pro";if(isAdmin())return lsGet("kb.adminPlan","pro")==="free"?"free":"pro";const c=srvPlan();return c&&c.plan==="pro"?"pro":"free"}
 function featOf(id){return PLAN_FEATURES.find(f=>f.id===id)}
 function featVal(id){const f=featOf(id);return f?f[plan()]:true}
 function can(id){const v=featVal(id);return v===true||(typeof v==="number"&&v>0)}
@@ -1103,14 +1105,38 @@ function plansSheet(hl){const p=plan(),adm=isAdmin(),f0=hl&&featOf(hl);
    '<table class="plantbl"><thead><tr><th>Feature</th><th class="'+(p==="free"?"cur":"")+'">Free</th><th class="'+(p==="pro"?"cur":"")+'">Pro</th></tr></thead><tbody>'+
    PLAN_FEATURES.map(f=>'<tr class="'+(f.id===hl?"hl":"")+'"><td>'+esc(f.name)+'</td><td class="'+(p==="free"?"cur":"")+'">'+planCell(f,"free")+'</td><td class="'+(p==="pro"?"cur":"")+'">'+planCell(f,"pro")+'</td></tr>').join("")+'</tbody></table>'+
    (adm?'<button class="btn primary block" style="margin-top:14px" data-act="setplan" data-plan="'+(p==="pro"?"free":"pro")+'">Preview as '+(p==="pro"?"Free":"Pro")+'</button>':
-     p==="free"?'<button class="btn primary block" style="margin-top:14px" disabled>Upgrade to Pro · coming soon</button>':''))}
+     p==="free"?upgradeBtn():''))}
+function upgradeBtn(){const c=srvPlan(),rq=c&&c.req;
+  if(rq==="pending")return '<button class="btn block" style="margin-top:14px" disabled>Request sent · waiting for approval</button><button class="btn block" style="margin-top:8px" data-act="plancheck">Check now</button><div class="muted small" style="margin-top:6px;text-align:center">Pro turns on by itself once it is approved.</div>';
+  return '<button class="btn primary block" style="margin-top:14px" data-act="reqpro">'+(rq==="rejected"?"Ask for Pro again":"Upgrade to Pro")+'</button><div class="muted small" style="margin-top:6px;text-align:center">'+(rq==="rejected"?"Your last request was not approved.":GD.on()?"Sends a request. Pro turns on once it is approved.":"Sign in with Google first, then your request is sent.")+'</div>'}
 function proGate(id){if(can(id))return true;plansSheet(id);return false}
 function planPanel(){if(!window.__PWA)return "";const p=plan(),adm=isAdmin();
   return '<section class="panel"><div class="ph"><h2>Your plan</h2><span class="badge '+(p==="pro"?"b-pro":"b-tr")+'" style="font-size:12px;padding:3px 9px">'+(p==="pro"?"Pro":"Free")+'</span></div>'+
    (adm?'<div class="muted small" style="margin-bottom:8px">Admin preview. Only you see this switch; everyone else gets Free for now.</div><div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="'+(p==="free"?"on":"")+'" data-act="setplan" data-plan="free">Free</button><button class="'+(p==="pro"?"on":"")+'" data-act="setplan" data-plan="pro">Pro</button></div>':
      '<div class="muted small" style="margin-bottom:10px">'+(p==="pro"?"All features are on.":"Everyday tracking is free. Pro adds AI, Gmail spends, statement checks and more.")+'</div>')+
+   (!adm&&p==="free"?(()=>{const rq=(srvPlan()||{}).req;return rq==="pending"?'<div class="banner" style="margin-bottom:10px"><span style="flex:1">Pro request sent. Waiting for approval.</span><button class="btn sm" data-act="plancheck">Check now</button></div>':'<button class="btn primary block" style="margin-bottom:8px" data-act="reqpro">'+(rq==="rejected"?"Ask for Pro again":"Upgrade to Pro")+'</button>'})():'')+
    '<button class="btn block" data-act="plans">Compare Free and Pro</button></section>'}
-const APP_VERSION="1.14.6",APP_BUILD="2 Dec 2026";
+/* Server plan: read my plan, send a Pro request. The server checks the Google token itself. */
+let _planBusy=false;
+async function planSync(force){if(!window.__PWA||!STATS.url||!GD.on()||isAdmin()||_planBusy||!navigator.onLine)return;
+  const e=curEmail(),c=srvPlan(),age=Date.now()-((c&&c.t)||0);
+  if(!force&&c&&age<(c.req==="pending"?120000:1800000))return;
+  const tok=GD.token();if(!tok)return;
+  _planBusy=true;
+  try{const r=await statsRpc("my_plan",{p_token:tok});const j=await r.json().catch(()=>null);
+    if(r.ok&&j&&j.email===e){const was=c?c.plan:"free";lsSet("kb.plan",{e,plan:j.plan==="pro"?"pro":"free",req:j.req||"none",t:Date.now()});
+      if(was!==j.plan){render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"Pro is on. Enjoy all features.":"You are now on the Free plan.")}
+      else if(c&&c.req!==j.req){render();if(j.req==="rejected")toast("Your Pro request was not approved.")}}}catch(x){}
+  _planBusy=false}
+async function requestPro(){if(!window.__PWA)return;
+  if(!GD.on()){toast("Sign in with Google first. Then tap Upgrade to Pro again.");signIn();return}
+  if(!STATS.url){toast("Not available yet");return}
+  try{const tok=await getToken(true);toast("Sending request…");const r=await statsRpc("request_pro",{p_token:tok,p_note:null});const j=await r.json().catch(()=>null);
+    if(!r.ok||!j)throw new Error("Could not send the request. Check the internet and try again.");
+    lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now()});
+    render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.")}
+  catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
+const APP_VERSION="1.15.0",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
@@ -1126,31 +1152,58 @@ async function statsPing(force){if(!window.__PWA||!STATS.url||!STATS.key||_stats
   try{const r=await statsRpc("ping",{p_id:id,p_first:new Date(lsGet("kb.sFirst",now)).toISOString(),p_platform:statsPlatform(),p_plan:plan(),p_ver:APP_VERSION,p_opens:lsGet("kb.sOpens",1),p_installed:inst,p_email:em||null});if(r.ok){lsSet("kb.sLast",now);lsSet("kb.sSig",sig)}}catch(e){}
   _statsBusy=false}
 function statsBoot(){if(!window.__PWA)return;try{statsId();lsSet("kb.sOpens",lsGet("kb.sOpens",0)+1)}catch(e){return}
-  setTimeout(()=>statsPing(false),3000);
+  setTimeout(()=>{statsPing(false);planSync(false);admPendSync(false)},3000);
   window.addEventListener("appinstalled",()=>setTimeout(()=>statsPing(true),1500));
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")statsPing(false)})}
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){statsPing(false);planSync(false);admPendSync(false)}})}
 // Admin read: the server checks the Google sign-in token with Google and only answers the admin's email.
 async function adminUsers(){if(!STATS.url||!STATS.key)throw new Error("Server not set up yet");
   const at=await getToken(true);const r=await statsRpc("admin_installs",{p_token:at});const j=await r.json().catch(()=>null);
   if(!r.ok)throw new Error(/not admin/i.test(JSON.stringify(j||""))?"Not allowed. Sign in with the admin Gmail.":(j&&j.message)||"Could not load");
   return (j||[]).map(d=>({id:d.id,first:Date.parse(d.first_seen)||0,last:Date.parse(d.last_seen)||0,platform:d.platform||"",plan:d.plan||"",ver:d.ver||"",opens:+d.opens||0,installed:!!d.installed,email:d.email||""})).sort((a,b)=>b.last-a.last)}
 function agoTxt(t){const m=Math.round((Date.now()-t)/60000);if(m<2)return "just now";if(m<60)return m+" min ago";const h=Math.round(m/60);if(h<24)return h+" h ago";const d=Math.round(h/24);return d<31?d+(d===1?" day ago":" days ago"):new Date(t).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
+// Admin plans: Pro requests and each user's plan.
+async function adminPlans(){const at=await getToken(true);const r=await statsRpc("admin_plans",{p_token:at});const j=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error(/not admin/i.test(JSON.stringify(j||""))?"Not allowed. Sign in with the admin Gmail.":(j&&j.message)||"Could not load plans");
+  const m={};(j||[]).forEach(d=>m[d.email]={email:d.email,plan:d.plan,req:d.req_status,reqAt:Date.parse(d.req_at)||0,decided:Date.parse(d.decided_at)||0,source:d.source});
+  lsSet("kb.admPend",{n:Object.values(m).filter(x=>x.req==="pending").length,t:Date.now()});return m}
+async function admPendSync(force){if(!isAdmin()||!STATS.url||!navigator.onLine)return;const c=lsGet("kb.admPend",null);if(!force&&c&&Date.now()-c.t<600000)return;
+  if(!GD.token())return;const n0=c?c.n:0;try{await adminPlans();const n=lsGet("kb.admPend",{n:0}).n;if(n!==n0){render();if(n>n0)toast(n+(n===1?" Pro request is":" Pro requests are")+" waiting","Open",()=>adminUsersSheet(true))}}catch(e){}}
+let _admPlans=null,_admBusy="";
+async function adminSetPlan(email,act){if(!isAdmin()||_admBusy)return;_admBusy=email;const el=$("#admBody");
+  try{const at=await getToken(true);const r=await statsRpc("admin_set_plan",{p_token:at,p_email:email,p_action:act});const j=await r.json().catch(()=>null);
+    if(!r.ok)throw new Error(/bad email/i.test(JSON.stringify(j||""))?"That email does not look right.":/not admin/i.test(JSON.stringify(j||""))?"Not allowed. Sign in with the admin Gmail.":"Could not save. Try again.");
+    _admPlans=_admPlans||{};_admPlans[j.email]={email:j.email,plan:j.plan,req:j.req_status,reqAt:Date.parse(j.req_at)||0,decided:Date.now(),source:j.source};
+    lsSet("kb.admPend",{n:Object.values(_admPlans).filter(x=>x.req==="pending").length,t:Date.now()});
+    toast(j.email+(act==="reject"?": request rejected":" is now "+(j.plan==="pro"?"Pro":"Free")));render()}
+  catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}
+  _admBusy="";const b=$("#admBody");if(b&&_admRows)b.innerHTML=adminUsersHtml(_admRows)}
 let _admFilter="all",_admRows=null;
 function adminUsersSheet(reload){if(!isAdmin())return;
   const body='<div class="shead"><h3>App users</h3>'+closeBtn+'</div><div id="admBody">'+(_admRows&&!reload?adminUsersHtml(_admRows):'<div class="loading">Loading users…</div>')+'</div>';
   openSheet(body);if(_admRows&&!reload)return;
-  adminUsers().then(rows=>{_admRows=rows;const el=$("#admBody");if(el)el.innerHTML=adminUsersHtml(rows)}).catch(e=>{const el=$("#admBody");if(el)el.innerHTML='<div class="empty">'+esc(e.message||"Could not load")+'</div><button class="btn block" data-act="admusers" data-reload="1">Try again</button>'})}
+  Promise.all([adminUsers(),adminPlans().catch(()=>null)]).then(([rows,pl])=>{_admRows=rows;if(pl)_admPlans=pl;const el=$("#admBody");if(el)el.innerHTML=adminUsersHtml(rows)}).catch(e=>{const el=$("#admBody");if(el)el.innerHTML='<div class="empty">'+esc(e.message||"Could not load")+'</div><button class="btn block" data-act="admusers" data-reload="1">Try again</button>'})}
+function admPlanSeg(email,pl){return '<div class="seg" style="grid-template-columns:1fr 1fr;width:112px;margin-top:6px"><button class="'+(pl!=="pro"?"on":"")+'" data-act="admplan" data-email="'+esc(email)+'" data-do="free">Free</button><button class="'+(pl==="pro"?"on":"")+'" data-act="admplan" data-email="'+esc(email)+'" data-do="pro">Pro</button></div>'}
+function adminPlansHtml(rows){const P=_admPlans;if(!P)return '<div class="muted small" style="margin-bottom:12px">Plans could not load. Tap Refresh.</div>';
+  const all=Object.values(P),pend=all.filter(x=>x.req==="pending").sort((a,b)=>a.reqAt-b.reqAt);
+  let h='<div class="ph" style="margin-top:2px"><h2 style="font-size:16px">Pro requests'+(pend.length?' <span class="badge b-pro">'+pend.length+'</span>':'')+'</h2></div>';
+  h+=pend.length?pend.map(x=>'<div class="catrow" style="align-items:center;gap:8px"><div style="min-width:0;flex:1"><div style="font-weight:600;overflow-wrap:anywhere">'+esc(x.email)+'</div><div class="muted small">Asked '+agoTxt(x.reqAt)+'</div></div><button class="btn sm primary" data-act="admplan" data-email="'+esc(x.email)+'" data-do="approve"'+(_admBusy?" disabled":"")+'>Approve</button><button class="btn sm" data-act="admplan" data-email="'+esc(x.email)+'" data-do="reject"'+(_admBusy?" disabled":"")+'>Reject</button></div>').join(""):'<div class="muted small" style="margin-bottom:8px">No requests waiting.</div>';
+  const pro=all.filter(x=>x.plan==="pro"),known=new Set(rows.map(r=>r.email).filter(Boolean));
+  h+='<div class="muted small" style="margin:10px 0 4px">'+pro.length+' on Pro'+(pro.length?': '+pro.map(x=>esc(x.email)).join(", "):'')+'</div>';
+  const extra=all.filter(x=>!known.has(x.email)&&x.req!=="pending");
+  if(extra.length)h+=extra.map(x=>'<div class="catrow" style="align-items:center"><div style="min-width:0;flex:1"><div style="font-weight:600;overflow-wrap:anywhere">'+esc(x.email)+'</div><div class="muted small">Not seen in the app yet'+(x.req==="rejected"?" · request rejected":"")+'</div></div>'+admPlanSeg(x.email,x.plan)+'</div>').join("");
+  h+='<div class="row" style="gap:8px;margin:10px 0 16px;flex-wrap:nowrap"><input id="admPlEmail" type="email" placeholder="Give Pro to an email" style="flex:1;min-width:0"><button class="btn sm primary" data-act="admplanadd">Give Pro</button></div>';
+  return h}
 function adminUsersHtml(rows){const D=86400000,now=Date.now(),cnt=f=>rows.filter(f).length;
   const kv=(a,b)=>'<div class="kv"><span>'+a+'</span><b class="num">'+b+'</b></div>';
   const tile=(n,l)=>'<div style="flex:1;min-width:90px;background:var(--soft,rgba(15,91,76,.08));border-radius:12px;padding:10px 12px"><div class="num" style="font-size:24px;font-weight:700">'+n+'</div><div class="muted small">'+l+'</div></div>';
-  let h='<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">'+tile(rows.length,"Total users")+tile(cnt(r=>r.installed),"Installed app")+tile(cnt(r=>now-r.last<7*D),"Active, 7 days")+'</div>';
+  let h=adminPlansHtml(rows)+'<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">'+tile(rows.length,"Total users")+tile(cnt(r=>r.installed),"Installed app")+tile(cnt(r=>now-r.last<7*D),"Active, 7 days")+'</div>';
   h+=kv("Active today",cnt(r=>now-r.last<D))+kv("Active in 30 days",cnt(r=>now-r.last<30*D))+kv("New this week",cnt(r=>now-r.first<7*D))+kv("Signed in with Google",cnt(r=>r.email))+kv("Opened only in browser",cnt(r=>!r.installed));
   const plats={};rows.forEach(r=>plats[r.platform||"Other"]=(plats[r.platform||"Other"]||0)+1);
   h+='<div class="muted small" style="margin:8px 0 12px">'+Object.entries(plats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+" "+v).join(" · ")+'</div>';
   const F={all:"All",inst:"Installed",signed:"Signed in"};
   h+='<div class="seg" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px">'+Object.keys(F).map(k=>'<button class="'+(_admFilter===k?"on":"")+'" data-act="admfilter" data-f="'+k+'">'+F[k]+'</button>').join("")+'</div>';
   const list=rows.filter(r=>_admFilter==="inst"?r.installed:_admFilter==="signed"?!!r.email:true);
-  h+=list.length?list.map(r=>'<div class="catrow" style="align-items:flex-start"><div style="min-width:0;flex:1"><div style="font-weight:600;overflow-wrap:anywhere">'+(r.email?esc(r.email):"Anonymous · "+esc(r.id.slice(0,6)))+'</div><div class="muted small">'+esc(r.platform)+' · '+(r.installed?"installed":"browser")+' · '+(r.plan==="pro"?"Pro":"Free")+' · v'+esc(r.ver)+'</div><div class="muted small">First '+new Date(r.first).toLocaleDateString("en-IN",{day:"numeric",month:"short"})+' · '+r.opens+' opens</div></div><div class="small" style="white-space:nowrap;font-weight:600">'+agoTxt(r.last)+'</div></div>').join(""):'<div class="empty">No users here yet.</div>';
+  h+=list.length?list.map(r=>'<div class="catrow" style="align-items:flex-start"><div style="min-width:0;flex:1"><div style="font-weight:600;overflow-wrap:anywhere">'+(r.email?esc(r.email):"Anonymous · "+esc(r.id.slice(0,6)))+'</div><div class="muted small">'+esc(r.platform)+' · '+(r.installed?"installed":"browser")+' · '+((r.email&&_admPlans?(_admPlans[r.email]||{}).plan==="pro":r.plan==="pro")?"Pro":"Free")+' · v'+esc(r.ver)+'</div><div class="muted small">First '+new Date(r.first).toLocaleDateString("en-IN",{day:"numeric",month:"short"})+' · '+r.opens+' opens</div>'+(r.email&&_admPlans&&r.email!==curEmail()?admPlanSeg(r.email,(_admPlans[r.email]||{}).plan):'')+'</div><div class="small" style="white-space:nowrap;font-weight:600">'+agoTxt(r.last)+'</div></div>').join(""):'<div class="empty">No users here yet.</div>';
   h+='<button class="btn block" style="margin-top:12px" data-act="admusers" data-reload="1">Refresh</button><div class="muted small" style="margin-top:10px">Each phone or browser counts once. Email shows only for people who signed in with Google. Clearing the app data or a new phone counts as a new user. No expense data is collected.</div>';
   return h}
 
@@ -1159,7 +1212,7 @@ function viewMore(){
   const item=(act,ic,t,s)=>'<button data-act="'+act+'"><span class="ic">'+ic+'</span><span class="grow">'+t+'<small>'+s+'</small></span>'+ICON.right+'</button>';
   let h='<div class="pagehead"><div><h1>More</h1><div class="sub">'+n+' transactions saved</div></div></div>';
   if(window.__PWA)h+=accountPanel()+planPanel();
-  h+='<section class="panel morelist">'+(isAdmin()?item("admusers",ICON.chart,"App users","Admin only · how many people use the app"):"")+item("intro",ICON.q,"What this app can do","A quick tour of the features")+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + "+BIO:"PIN"):"Off · ask for a PIN or "+BIO):"")+(window.__PWA&&!IS_IOS?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
+  h+='<section class="panel morelist">'+(isAdmin()?item("admusers",ICON.chart,"App users"+((lsGet("kb.admPend",{n:0})||{n:0}).n?' <span class="badge b-pro">'+lsGet("kb.admPend",{n:0}).n+' Pro request'+(lsGet("kb.admPend",{n:0}).n>1?"s":"")+'</span>':""),"Admin only · users, Pro requests and plans"):"")+item("intro",ICON.q,"What this app can do","A quick tour of the features")+(window.__PWA?item("lock",ICON.lock,"App lock",lockOn()?"On · "+(lockCfg().bio?"PIN + "+BIO:"PIN"):"Off · ask for a PIN or "+BIO):"")+(window.__PWA&&!IS_IOS?item("shortcuts",ICON.wand,"Home screen shortcuts","One tap to Quick add, Add expense, Add income, Udhaar"):"")+item("udhaar",ICON.swap,"Udhaar",(()=>{const T=udTotals();return T.get||T.pay?"To get "+inr(T.get)+" · to pay "+inr(T.pay):"Money lent and borrowed, with reminders"})())+item("recurring",ICON.repeat,"Recurring payments","Rent, SIPs, subscriptions, EMIs"+(limitOf("recurring")<Infinity?" · Free plan: up to "+limitOf("recurring"):""))+item("cats",ICON.tag,"Categories","Add, rename, recolour, hide")+item("pms",ICON.card,"Payment methods","Cards, UPI apps and accounts")+item("rules",ICON.wand,"Auto-category rules","Teach the app which shop goes where")+item("aikey",ICON.q,"Claude AI"+lockTag("ai"),"Smarter answers in Should I spend?"+(aiAvailable()?" · On":""))+(window.__PWA?item("pdfpw",ICON.card,"Statement PDF passwords"+lockTag("stmt"),(()=>{const m=lsGet("kb.pdfPw",{})||{};const k=Object.keys(m).filter(x=>m[x]);return k.length?k.map(x=>x.toUpperCase()).join(", ")+" saved · tap to change":"To open card statement PDFs"})()):"")+'</section>';
   h+='<section class="panel morelist">'+item("export",ICON.down,"Export to Excel",can("export")?"Pick a date range. Same format as your old app":"This month on Free. Any date range on Pro")+(window.__PWA?item("drive",ICON.up,"Google account & backup",GD.on()?"Backup on"+(GM.on()?" · Gmail spends on":" · Gmail spends off"):"Not signed in · tap to sign in"):"")+item("backup",ICON.down,"Full backup","Everything, as one file you can restore")+item("import",ICON.up,"Import or restore","Excel from My Expenses, CSV or a backup file")+item("trash",ICON.trash,"Recently deleted",tr?tr+" entries you can restore":"Nothing here")+'</section>';
   h+='<section class="panel"><div class="ph"><h2>Your data</h2></div><div class="muted small">'+(window.__PWA?(GD.on()?"Saved on this phone and backed up on its own to a private app folder in the Google Drive of "+GD.who().email+". On a new phone, sign in with the same account to get it back. Last backup: ":"Saved on this phone, inside the app. "+(IS_IOS?(IOS_APP?"Deleting the app from your home screen removes it":"Safari can delete it if you don't open it for a week, and the home screen app keeps its own separate copy"):"Uninstalling the app or clearing Chrome's site data removes it")+", so sign in with Google to keep a backup in your Drive. Last backup: ")+(lsGet("kb.lastBackup",0)?new Date(lsGet("kb.lastBackup",0)).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"never")+".":S.mode==="cloud"?"Saved in your Claude account and private to you. If someone else opens this app they get their own empty book. Your data stays even if you clear the browser or switch phones.":"Saved only in this browser right now. Make a full backup now and then.")+'</div></section>';
   h+='<section class="panel"><div class="ph"><h2>About</h2></div><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>Kharcha Book</b><div class="muted small">Version '+APP_VERSION+' · updated '+APP_BUILD+'</div></div>'+(window.__PWA&&"serviceWorker" in navigator?'<button class="btn sm" data-act="chkupd">Check for update</button>':'')+'</div></section>';
@@ -1642,7 +1695,7 @@ const GD={get scope(){return "openid email profile https://www.googleapis.com/au
   token:()=>{const t=lsGet("kb.gtok",null);if(!t||!(t.exp>Date.now()+60000))return null;const sc=" "+(t.sc||"")+" ";if(!sc.includes("/auth/drive.appdata ")||(GD.full()&&!sc.includes("/auth/drive ")))return null;return t.v}};
 let _gis=null,_tc=null,_tcScope="",_tcCb=null,_driveBusy=false;
 function loadGis(){if(_gis)return _gis;_gis=new Promise((res,rej)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return res();const s=document.createElement("script");s.src="https://accounts.google.com/gsi/client";s.async=true;s.onload=()=>res();s.onerror=()=>{_gis=null;rej(new Error("Google sign-in didn't load. Check your internet."))};document.head.appendChild(s)});return _gis}
-function tokenClient(){if(_tc&&_tcScope===GD.scope)return _tc;_tcScope=GD.scope;_tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:GD.scope,include_granted_scopes:true,callback:r=>{const cb=_tcCb;_tcCb=null;if(r&&r.access_token){lsSet("kb.gtok",{v:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000,sc:r.scope||""});if(!lsGet("kb.gemail",""))fetchWho().then(()=>setSync()).catch(()=>{});cb&&cb.res(r.access_token);setTimeout(()=>{try{gmailSoon()}catch(e){}},1500)}else cb&&cb.rej(new Error((r&&r.error)||"Google sign-in was cancelled"))},error_callback:e=>{const cb=_tcCb;_tcCb=null;cb&&cb.rej(new Error(e&&e.type==="popup_closed"?"Google sign-in was closed":"Google sign-in was blocked"))}});return _tc}
+function tokenClient(){if(_tc&&_tcScope===GD.scope)return _tc;_tcScope=GD.scope;_tc=google.accounts.oauth2.initTokenClient({client_id:GD.clientId(),scope:GD.scope,include_granted_scopes:true,callback:r=>{const cb=_tcCb;_tcCb=null;if(r&&r.access_token){lsSet("kb.gtok",{v:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000,sc:r.scope||""});setTimeout(()=>{planSync(false);admPendSync(false)},800);if(!lsGet("kb.gemail",""))fetchWho().then(()=>setSync()).catch(()=>{});cb&&cb.res(r.access_token);setTimeout(()=>{try{gmailSoon()}catch(e){}},1500)}else cb&&cb.rej(new Error((r&&r.error)||"Google sign-in was cancelled"))},error_callback:e=>{const cb=_tcCb;_tcCb=null;cb&&cb.rej(new Error(e&&e.type==="popup_closed"?"Google sign-in was closed":"Google sign-in was blocked"))}});return _tc}
 /* iPhone home-screen app: Google's pop-up can't reach back into the app there, so it goes to Google and comes back to the app instead.
    Needs the app URL listed under "Authorized redirect URIs" of the OAuth client; switched on with window.__GREDIR. */
 const G_REDIRECT=IOS_APP&&!!window.__GREDIR;
@@ -1752,7 +1805,7 @@ function signInAfter(){return Promise.resolve().then(()=>{const sc=" "+((lsGet("
     .then(w=>{const prev=lsGet("kb.gowner","");
       if(prev&&w.email&&prev!==w.email&&txList().length)return switchSheet(prev,w.email);
       return finishSignIn()})}
-async function finishSignIn(){const w=GD.who();lsSet("kb.gon",true);lsSet("kb.gowner",w.email);lsSet("kb.gStamp",-1);render();
+async function finishSignIn(){const w=GD.who();lsSet("kb.gon",true);lsSet("kb.gowner",w.email);lsSet("kb.gStamp",-1);render();setTimeout(()=>{planSync(true);admPendSync(true)},1500);
   const done=await driveBackupNow(false).catch(e=>{toast(e.message);return null});render();
   if(lsGet("kb.gRestore",null))restoreSheet();
   else if(done)toast("Signed in as "+(w.email||"your Google account")+". Backup is on.")}
@@ -2045,6 +2098,10 @@ document.addEventListener("click",e=>{
     case "aikey":if(proGate("ai"))aiKeySheet();break;
     case "plans":plansSheet();break;
     case "admusers":adminUsersSheet(!!b.dataset.reload);break;
+    case "reqpro":requestPro();break;
+    case "plancheck":getToken(true).then(()=>planSync(true)).then(()=>{const c=srvPlan();if(c&&c.req==="pending"&&plan()!=="pro")toast("Still waiting for approval.")}).catch(e=>toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message));break;
+    case "admplan":{const em=b.dataset.email,d=b.dataset.do;if(em&&d)adminSetPlan(em,d);break}
+    case "admplanadd":{const i=$("#admPlEmail"),em=i&&i.value.trim().toLowerCase();if(!em||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){toast("Type an email first");break}adminSetPlan(em,"pro");break}
     case "admfilter":{_admFilter=b.dataset.f||"all";const el=$("#admBody");if(el&&_admRows)el.innerHTML=adminUsersHtml(_admRows);break}
     case "intro":introSheet();break;
     case "install":installScreen();break;
@@ -2100,7 +2157,7 @@ function hSync(){try{const cur=hLvl(),want=hWant();
 /* back from Google (iPhone home-screen app): keep the token, clean the address, carry on after start-up */
 const _gRet=(()=>{try{const h=location.hash;if(!/[#&](access_token|error)=/.test(h))return null;const q=new URLSearchParams(h.slice(1));const p=lsGet("kb.gRedir",null);lsSet("kb.gRedir",null);
   history.replaceState(null,"",location.pathname+location.search+"#more");if(!p||q.get("state")!==p.state)return null;
-  const tok=q.get("access_token");if(tok&&p.kind!=="lockreset")lsSet("kb.gtok",{v:tok,exp:Date.now()+(+q.get("expires_in")||3600)*1000,sc:q.get("scope")||""});
+  const tok=q.get("access_token");if(tok&&p.kind!=="lockreset")lsSet("kb.gtok",{v:tok,exp:Date.now()+(+q.get("expires_in")||3600)*1000,sc:q.get("scope")||""});setTimeout(()=>{planSync(false);admPendSync(false)},800);
   return {kind:p.kind,tok,err:q.get("error")}}catch(e){return null}})();
 function gAfter(r){if(!r)return;const bad=e=>toast(e&&e.message==="need_tap"?"Google did not give permission. Tap again.":(e&&e.message)||"Something went wrong. Try again.");
   if(!r.tok){if(r.kind==="full")lsSet("kb.gfull",false);if(r.kind==="gmail"){lsSet("kb.gmon",false);_tc=null}if(r.kind==="lockreset"){const m=$("#lkmsg");if(m)m.textContent="Google sign-in was closed."}else toast(r.err==="access_denied"?"Google sign-in was cancelled":"Google sign-in did not finish. Try again.");return}

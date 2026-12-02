@@ -27,6 +27,9 @@ section{background:var(--card);border-radius:12px;padding:4px 18px 12px;margin-t
 <p>So we know how many people use Kharcha Book, the app sends a small record to our own database (Supabase) when it opens, at most a few times a day. It contains only: a random ID created on your device (not linked to your name or phone number), the date you first and last opened the app, how many times it was opened, the type of device (for example Android or iPhone), whether the app is installed on the home screen, the app version, and whether you are on the Free or Pro plan. If you have signed in with Google, it also includes your Google email address, so the owner can see who uses the app. It never includes any entries, amounts, categories, notes, bank details, Gmail content or Drive files.</p>
 <p>Only the app's owner can read these records; this is enforced by the database's own access rules. To have your record deleted, open an issue at the link below or ask the owner directly.</p>
 
+<h2>Pro plan requests</h2>
+<p>If you tap Upgrade to Pro, the app sends your Google email to the same database so the owner can approve the request. The database keeps your email, your plan (Free or Pro), and the date of the request and decision. The app checks your plan there using your Google sign-in. Nothing else about you or your entries is sent.</p>
+
 <h2>Google sign-in and backup</h2>
 <p>If you choose to sign in with Google, the app asks for your name, email address and profile photo (to show who is signed in), and access to a private app folder in your own Google Drive (<code>drive.appdata</code>). Backups of your entries are written to that hidden folder, which only this app can read. The data goes directly from your phone to your Google account; it never passes through our servers.</p>
 
