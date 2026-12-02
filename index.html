@@ -1095,7 +1095,7 @@ const APP_VERSION="1.13.0",APP_BUILD="2 Dec 2026";
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
-const STATS={url:"",key:""};
+const STATS={url:"https://yuajidvkurwxlkkrmper.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl1YWppZHZrdXJ3eGxra3JtcGVyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxOTc0MjcsImV4cCI6MjExMTc3MzQyN30.k5S0lPRYcJ2rKjk77mP1sZlKy5OmhtH-AGMffKfV4X4"};
 function statsRpc(fn,body){return fetch(STATS.url.replace(/\/$/,"")+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"Content-Type":"application/json",apikey:STATS.key,Authorization:"Bearer "+STATS.key},body:JSON.stringify(body)})}
 function statsPlatform(){const u=navigator.userAgent||"";return /android/i.test(u)?"Android":/iphone|ipad|ipod/i.test(u)?"iPhone":/windows/i.test(u)?"Windows":/mac os/i.test(u)?"Mac":/linux|cros/i.test(u)?"Linux":"Other"}
 function statsId(){let id=lsGet("kb.sid","");if(!/^[a-f0-9]{24}$/.test(id)){id=[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,"0")).join("");lsSet("kb.sid",id);lsSet("kb.sFirst",Date.now())}return id}
