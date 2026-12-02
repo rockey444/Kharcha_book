@@ -27,6 +27,8 @@ json.dump(manifest,open('pwa/manifest.webmanifest','w'),indent=1)
 sw='''const C="kb-%s";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!=="kb-share"&&!x.startsWith("kb-ocr")&&!x.endsWith("-fonts")).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+self.addEventListener("notificationclick",e=>{e.notification.close();const u=new URL((e.notification.data&&e.notification.data.url)||"./",self.registration.scope).href;
+ e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(l=>{for(const c of l){if("focus" in c){try{c.postMessage({kbNav:new URL(u).hash.slice(1)})}catch(x){}return c.focus()}}return self.clients.openWindow(u)}))});
 self.addEventListener("fetch",e=>{const r=e.request;
  if(r.method==="POST"&&new URL(r.url).pathname===new URL("./",self.registration.scope).pathname){e.respondWith((async()=>{const f=await r.formData();const img=f.getAll("image").find(x=>x&&x.size);
    if(img){const c=await caches.open("kb-share");await c.put("shared-image",new Response(img,{headers:{"content-type":img.type||"image/jpeg"}}));return Response.redirect(new URL("./?shared=image",self.registration.scope).href,303)}
