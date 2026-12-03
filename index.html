@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><title>Kharcha Book</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="kb-build" content="3d49c399a5"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><title>Kharcha Book</title>
 <meta name="theme-color" content="#0F5B4C" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16201D" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1184,7 +1184,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.19.0",APP_BUILD="4 Dec 2026";
+const APP_VERSION="1.20.0",APP_BUILD="4 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1198,6 +1198,30 @@ async function checkUpdate(){if(!window.__PWA)return;toast("Checking for updateâ
       await c.put("index.html",new Response(html,{headers:{"content-type":"text/html; charset=utf-8"}}))}}
     setTimeout(()=>location.reload(),600)}
   catch(e){toast("Could not check, no internet?")}}
+/* Auto-update: the installed app always runs the newest version, with no tap.
+   It asks for a new version when the app opens, every time it comes back to the screen, and every 15 minutes
+   while open. The service worker takes over at once (skipWaiting + clients.claim); the page then reloads
+   itself as soon as nothing is being typed or edited (no sheet open, no field in focus, no backup or sync running). */
+const AU={had:false,ready:false,going:false,chk:0,act:0,t:null};
+function auBusy(){if($("#scrim"))return true;const a=document.activeElement;if(a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable))return true;
+  if(_locked&&_lkPin)return true;return !!(_driveBusy||_csBusy||_gmBusy||_inBusy)}
+function auTry(){if(!AU.ready||AU.going)return;const hid=document.visibilityState==="hidden";
+  if(auBusy()||(!hid&&Date.now()-AU.act<2500))return;
+  try{if(Date.now()-(+sessionStorage.getItem("kb.auT")||0)<20000)return;sessionStorage.setItem("kb.auT",String(Date.now()))}catch(e){}
+  AU.going=true;clearInterval(AU.t);lsSet("kb.auFrom",APP_VERSION);lkMark();
+  if(hid){location.reload();return}
+  toast("Updating to the latest versionâ€¦");setTimeout(()=>location.reload(),700)}
+async function auCheck(force){if(!navigator.onLine||AU.going)return;const now=Date.now();if(!force&&now-AU.chk<60000)return;AU.chk=now;
+  try{const r=await navigator.serviceWorker.getRegistration();if(r){await r.update();if(r.waiting)r.waiting.postMessage({kbSkip:1})}}catch(e){}}
+function auBoot(){if(!window.__PWA||!("serviceWorker" in navigator))return;const sw=navigator.serviceWorker;AU.had=!!sw.controller;
+  const from=lsGet("kb.auFrom","");if(from){lsSet("kb.auFrom","");if(from!==APP_VERSION)setTimeout(()=>toast("App updated to version "+APP_VERSION),900)}
+  sw.addEventListener("controllerchange",()=>{if(!AU.had){AU.had=true;return}AU.ready=true;clearInterval(AU.t);AU.t=setInterval(auTry,1500);auTry()});
+  ["pointerdown","keydown","input"].forEach(ev=>document.addEventListener(ev,()=>{AU.act=Date.now()},{passive:true,capture:true}));
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")auCheck(false);else setTimeout(auTry,1500)});
+  addEventListener("online",()=>auCheck(true));
+  addEventListener("load",()=>setTimeout(()=>auCheck(true),2000));
+  setInterval(()=>{if(document.visibilityState==="visible")auCheck(true)},15*60000);window.kbUpdateNow=()=>auCheck(true)}
+auBoot();
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
@@ -2376,4 +2400,4 @@ if(lockOn()&&!lkGrace())showLock();
 render();boot().catch(()=>{S.mode="local";S.monthsLoaded=S.settingsLoaded=true;render()}).then(()=>{try{const q0=new URLSearchParams(location.search);const act=q0.get("action");if(act){try{history.replaceState(history.state,"",location.pathname+"#home")}catch(e){}}if(act==="add")addFlow("expense");else if(act==="quick")quickSheet(false);else if(act==="income")addFlow("income");else if(act==="udhaar")udhaarSheet();try{if(!act&&!q0.get("shared")&&!q0.get("text")&&!installOnce())introOnce()}catch(e){}setTimeout(()=>{try{autoLimitsOnce()}catch(e){}},2500);setTimeout(notifAskOnce,4500);setTimeout(budgetAlertsSoon,3500);setTimeout(()=>{try{summaryNotifyOnce()}catch(e){}},5000);setTimeout(()=>{try{udNotifyDue()}catch(e){}},6500);if(_hash0==="udhaar")setTimeout(()=>udhaarSheet(),300);if(_hash0==="admusers"){S.tab="more";setTimeout(()=>{if(isAdmin())adminUsersSheet(true)},500)}if(_gRet)setTimeout(()=>gAfter(_gRet),400);if(_hash0==="summary")setTimeout(()=>summarySheet(),300);const q=new URLSearchParams(location.search);if(q.get("shared")==="image"&&window.caches){history.replaceState(null,"",location.pathname);caches.open("kb-share").then(c=>c.match("shared-image").then(r=>r&&r.blob().then(b=>{c.delete("shared-image");addFromShot(b)})))}const sh=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();if(sh){history.replaceState(null,"",location.pathname);quickSheet(true);const ta=$("#qtext");ta.value=sh;ta.dispatchEvent(new Event("input"));if(parseText(sh).amount)setTimeout(()=>{const g=$("#qgo");if(g)g.click()},300)}}catch(e){}});
 })();
 </script>
-<script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>{r.addEventListener("updatefound",()=>{const w=r.installing;w&&w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller){const b=document.getElementById("toastbox");if(b)b.innerHTML='<div class="toast" role="status"><span>A new version is ready.</span><button onclick="location.reload()">Update</button></div>'}})})}).catch(()=>{}))}</script></body></html>
+<script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body></html>
