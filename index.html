@@ -447,7 +447,24 @@ function allTx(){const out=[];for(const m in S.months){const it=S.months[m].item
 function trashTx(){const out=[];for(const m in S.months){const it=S.months[m].items||{};for(const id in it){const t=it[id];if(t&&t.deleted)out.push(t)}}return out.sort((a,b)=>(b.delAt||0)-(a.delAt||0))}
 let _cache=null,_cacheKey=0,_ver=0;
 function txList(){if(_cache&&_cacheKey===_ver)return _cache;_cache=allTx().sort((a,b)=>b.date<a.date?-1:b.date>a.date?1:(b.createdAt||0)-(a.createdAt||0));_cacheKey=_ver;return _cache}
-function bump(){_ver++}
+function bump(){_ver++;twinsSoon()}
+/* one payment, two entries: the bank email (Gmail) and the one you typed, pasted or added from a screenshot.
+   Same type, same amount, same day → keep one: your name, category and notes, with the bank's card / account and email link. */
+const BANK_RE=/\b(sbi|icici|hdfc|axis|kotak|idfc|pnb|indusind|amex|rbl|hsbc|yes|bob|federal|canara|union|au)\b/;
+function pmBank(pm){const m=norm(pm).replace(/state bank/g,"sbi").match(BANK_RE);return m?m[1]:""}
+function isTwin(u,m){if(!u||!m||u.id===m.id||u.deleted||m.deleted||u.source==="Gmail"||m.source!=="Gmail")return false;
+  if(u.mailId||u.keepBoth||m.keepBoth||u.type!==m.type||Math.abs(u.amount-m.amount)>=0.005||u.date!==m.date)return false;
+  if(/^cash$/i.test(String(u.pm||"").trim()))return false;
+  const a=pmBank(u.pm),b=pmBank(m.pm);return !(a&&b&&a!==b)}
+let _twinT=0,_twinBusy=false;
+function twinsSoon(){if(_twinBusy)return;clearTimeout(_twinT);_twinT=setTimeout(()=>{try{mergeTwins()}catch(e){}},1200)}
+function mergeTwins(){const all=txList().filter(t=>!t.deleted);const mails=all.filter(t=>t.source==="Gmail"),used=new Set(),out=[];
+  for(const u of all){if(u.source==="Gmail")continue;const m=mails.find(x=>!used.has(x.id)&&isTwin(u,x));if(!m)continue;used.add(m.id);
+    const fx=/Foreign currency/.test(m.notes||"")&&!/Foreign currency/.test(u.notes||"")?m.notes:"";
+    out.push(Object.assign({},u,{pm:m.pm||u.pm,mailId:m.mailId,notes:[u.notes,fx].filter(Boolean).join(" · ")}),Object.assign({},m,{deleted:true,delAt:Date.now(),mergedInto:u.id}))}
+  if(!out.length)return 0;_twinBusy=true;
+  try{writeTxs(out)}finally{_twinBusy=false}
+  const n=out.length/2;toast(n===1?"Same payment was there twice (bank email + your entry). Kept one.":n+" payments were there twice (bank email + your entry). Kept one of each.");return n}
 function inPeriod(t){return S.all?true:monthOf(t.date)===S.month}
 const posted=t=>t.status!=="review";
 
@@ -1158,7 +1175,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.18.1",APP_BUILD="3 Dec 2026";
+const APP_VERSION="1.18.2",APP_BUILD="3 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1412,6 +1429,7 @@ function txSheet(t,isNew,extra){
       const nt=Object.assign({},t,{type,amount:a,desc:desc.value.trim(),cat:catSel||"other",pm:$("#fpmi").value,date:$("#fdate").value||todayStr(),notes:$("#fnotes").value.trim(),status:$("#frev").checked?"review":"posted"});
       if(isNew)nt.createdAt=Date.now();
       const d=dupOf(nt);if(isNew&&d&&!sh.dataset.dupok){sh.dataset.dupok="1";$("#dupwarn").innerHTML='<div class="banner" style="margin-bottom:10px;background:var(--bad-soft)">This looks like a duplicate of an entry on '+dShort(d.date)+'. Tap Save again to keep both.</div>';return}
+      if(isNew&&d&&sh.dataset.dupok)nt.keepBoth=true;
       // learn rule when user corrects category
       if(nt.type==="expense"&&nt.desc){const k=merchantKey(nt.desc);const g=k&&learnedRules()[k];if(k&&catTouched&&g&&g!==nt.cat)saveSettings(s=>{s.rules=s.rules||{};s.rules[k]=nt.cat})}
       const moved=!isNew&&monthOf(t.date)!==monthOf(nt.date);
