@@ -1158,7 +1158,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.17.1",APP_BUILD="2 Dec 2026";
+const APP_VERSION="1.17.3",APP_BUILD="3 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1926,7 +1926,7 @@ function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=
 
 /* ---------- Gmail: add bank / card / UPI alert emails automatically (installed app only) ---------- */
 const GM={scope:"https://www.googleapis.com/auth/gmail.readonly",on:()=>GD.on()&&!!lsGet("kb.gmon",false)&&can("gmail"),
-  q:'(debited OR "has been debited" OR "was debited" OR spent OR "transaction alert" OR "txn alert" OR "you have paid" OR "payment of" OR "credited to your") -subject:(otp OR statement OR offer OR offers OR "minimum amount" OR "due date" OR reward OR "pre-approved" OR loan OR webinar)'};
+  q:'(debited OR "has been debited" OR "was debited" OR spent OR "transaction alert" OR "txn alert" OR "you have paid" OR "payment of" OR "credited to your" OR "amount paid" OR "payment was successful" OR "bill payment") -subject:(otp OR statement OR offer OR offers OR "minimum amount" OR "due date" OR reward OR "pre-approved" OR loan OR webinar)'};
 let _gmBusy=false;
 function gmSeen(){return lsGet("kb.gmSeen",[])||[]}
 function b64u(s){try{const bin=atob(String(s||"").replace(/-/g,"+").replace(/_/g,"/"));const by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return new TextDecoder().decode(by)}catch(e){return ""}}
@@ -1958,7 +1958,7 @@ function mailToTx(msg){const H={};(msg.payload&&msg.payload.headers||[]).forEach
   if(p.pm==="UPI"){const sb=((H.from||"").toLowerCase().match(/(sbi|icici|hdfc|axis|kotak|idfc|pnb|indusind)/)||[])[1];if(sb){const B=sb.toUpperCase();p.pm=st().pms.find(x=>norm(x).includes(sb)&&/upi/i.test(x)&&!/card/i.test(x))||"UPI · "+B}}
   /* credit-card bill payments: the spends were already counted card by card, so a bill payment is only a transfer (never counted as spending) */
   if(/thank you for (?:your )?payment|payment (?:of [^.]{0,40})?(?:has been |is )?received|received (?:a |your )?payment|credited to your [^.]{0,30}credit card/i.test(all)&&/card/i.test(all))return null;
-  if(/credit ?card (?:bill|dues|payment)|card ?bill|towards (?:your )?[^.]{0,30}credit card|\bcred\b|cred\.club|@cred|billdesk.*card|card ?payment/i.test(all)&&p.type!=="refund"){p.type="transfer";p.cat="cardpay";p.desc=p.desc||"Credit card bill"}
+  if(/credit ?card (?:bill|dues|payment)|card ?bill|towards (?:your )?[^.]{0,30}credit card|\bcred\b|cred\.club|@cred|billdesk.*card|card ?payment/i.test(all)&&p.type!=="refund"){p.type="transfer";p.cat="cardpay";const cb=(all.match(/\b(sbi|icici|hdfc|axis|kotak|amex|idfc|indusind|rbl|hsbc|yes bank|au bank|onecard)\b/)||[])[1];p.desc=(cb?cb.toUpperCase()+" card":"Credit card")+" bill payment"+(/\bcred\b|cred\.club/.test(all+" "+(H.from||"").toLowerCase())?" (CRED)":"")}
   if(!/debited|credited|spent|paid|withdrawn|sent|transferred|refund|revers|purchase|transaction of|used for|used at/i.test(all))return null;
   const d=new Date(+msg.internalDate||Date.now());p.date=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
   if(!p.desc){const from=(H.from||"").replace(/<.*>/,"").replace(/"/g,"").trim();p.desc=from||"Bank alert"}
