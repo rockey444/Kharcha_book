@@ -1172,7 +1172,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.19.0",APP_BUILD="4 Dec 2026";
+const APP_VERSION="1.20.0",APP_BUILD="4 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1186,6 +1186,30 @@ async function checkUpdate(){if(!window.__PWA)return;toast("Checking for updateâ
       await c.put("index.html",new Response(html,{headers:{"content-type":"text/html; charset=utf-8"}}))}}
     setTimeout(()=>location.reload(),600)}
   catch(e){toast("Could not check, no internet?")}}
+/* Auto-update: the installed app always runs the newest version, with no tap.
+   It asks for a new version when the app opens, every time it comes back to the screen, and every 15 minutes
+   while open. The service worker takes over at once (skipWaiting + clients.claim); the page then reloads
+   itself as soon as nothing is being typed or edited (no sheet open, no field in focus, no backup or sync running). */
+const AU={had:false,ready:false,going:false,chk:0,act:0,t:null};
+function auBusy(){if($("#scrim"))return true;const a=document.activeElement;if(a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable))return true;
+  if(_locked&&_lkPin)return true;return !!(_driveBusy||_csBusy||_gmBusy||_inBusy)}
+function auTry(){if(!AU.ready||AU.going)return;const hid=document.visibilityState==="hidden";
+  if(auBusy()||(!hid&&Date.now()-AU.act<2500))return;
+  try{if(Date.now()-(+sessionStorage.getItem("kb.auT")||0)<20000)return;sessionStorage.setItem("kb.auT",String(Date.now()))}catch(e){}
+  AU.going=true;clearInterval(AU.t);lsSet("kb.auFrom",APP_VERSION);lkMark();
+  if(hid){location.reload();return}
+  toast("Updating to the latest versionâ€¦");setTimeout(()=>location.reload(),700)}
+async function auCheck(force){if(!navigator.onLine||AU.going)return;const now=Date.now();if(!force&&now-AU.chk<60000)return;AU.chk=now;
+  try{const r=await navigator.serviceWorker.getRegistration();if(r){await r.update();if(r.waiting)r.waiting.postMessage({kbSkip:1})}}catch(e){}}
+function auBoot(){if(!window.__PWA||!("serviceWorker" in navigator))return;const sw=navigator.serviceWorker;AU.had=!!sw.controller;
+  const from=lsGet("kb.auFrom","");if(from){lsSet("kb.auFrom","");if(from!==APP_VERSION)setTimeout(()=>toast("App updated to version "+APP_VERSION),900)}
+  sw.addEventListener("controllerchange",()=>{if(!AU.had){AU.had=true;return}AU.ready=true;clearInterval(AU.t);AU.t=setInterval(auTry,1500);auTry()});
+  ["pointerdown","keydown","input"].forEach(ev=>document.addEventListener(ev,()=>{AU.act=Date.now()},{passive:true,capture:true}));
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")auCheck(false);else setTimeout(auTry,1500)});
+  addEventListener("online",()=>auCheck(true));
+  addEventListener("load",()=>setTimeout(()=>auCheck(true),2000));
+  setInterval(()=>{if(document.visibilityState==="visible")auCheck(true)},15*60000);window.kbUpdateNow=()=>auCheck(true)}
+auBoot();
 /* ---------------- Usage count (admin) ---------------- */
 // Anonymous install count in the owner's own Supabase. Only: random install id, first/last open, platform, plan,
 // app version, open count, installed or not, and Google email only when signed in. Never any entries.
