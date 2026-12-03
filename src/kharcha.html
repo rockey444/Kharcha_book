@@ -837,7 +837,7 @@ function parseText(raw){
 
 /* ---------------- persistence ---------------- */
 function setSync(){acctBtn();const el=$("#sync");if(!el)return;el.className="sync"+(S.pending?" busy":S.mode==="local"&&!window.__PWA?" off":"");
-  el.querySelector("span").textContent=S.mode==="connecting"?"Connecting…":S.pending?"Saving…":S.mode==="local"?(window.__PWA?(GD.on()?"Saved · backed up to Drive":"Saved on this phone · not signed in"):"Saved on this device only"):"Saved to your account"}
+  el.querySelector("span").textContent=S.mode==="connecting"?"Connecting…":S.pending?"Saving…":S.mode==="local"?(window.__PWA?(GD.on()?(CS.on()?"Saved · cloud sync on":"Saved · backed up to Drive"):"Saved on this phone · not signed in"):"Saved on this device only"):"Saved to your account"}
 const queues={};
 function queued(key,fn){const p=(queues[key]||Promise.resolve()).then(fn,fn);queues[key]=p.catch(()=>{});return p}
 async function withRetry(fn){try{return await fn()}catch(e){if(e&&e.code==="unavailable"){await new Promise(r=>setTimeout(r,600+Math.random()*900));return fn()}throw e}}
@@ -848,7 +848,7 @@ function saveLocal(){lsSet("kb.local",{months:S.months,settings:S.settings})}
 async function writeTxs(list){ // upsert (merge) many txns
   const byM={};for(const t of list){t.updatedAt=Date.now();const m=monthOf(t.date);(byM[m]=byM[m]||{})[t.id]=t;S.months[m]=S.months[m]||{items:{}};S.months[m].items=Object.assign({},S.months[m].items,{[t.id]:t})}
   bump();render();if(byM[monthOf(todayStr())])budgetAlertsSoon();
-  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();csMark(list);return}
   S.pending++;setSync();
   try{for(const m in byM){await queued("m:"+m,async()=>{const ref=monthRef(m);const exists=S.months[m]&&S.months[m]._exists;
       if(exists)await withRetry(()=>ref.update({items:byM[m]}));
@@ -859,13 +859,13 @@ async function writeTxs(list){ // upsert (merge) many txns
 async function purgeTxs(list){ // permanent delete: rewrite month docs
   const ms=new Set();for(const t of list){const m=monthOf(t.date);if(S.months[m]){const it=Object.assign({},S.months[m].items);delete it[t.id];S.months[m].items=it;ms.add(m)}}
   bump();render();
-  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();csMark(list,true);return}
   S.pending++;setSync();
   try{for(const m of ms)await queued("m:"+m,()=>withRetry(()=>monthRef(m).set({items:S.months[m].items})))}catch(e){toast(errMsg(e))}finally{S.pending--;setSync()}
 }
 async function saveSettings(patchFn){
-  const s=JSON.parse(JSON.stringify(st()));patchFn(s);S.settings=s;bump();render();
-  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();return}
+  const s=JSON.parse(JSON.stringify(st()));patchFn(s);s._u=Date.now();S.settings=s;bump();render();
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();csMarkSettings();return}
   S.pending++;setSync();
   try{await queued("settings",()=>withRetry(()=>setRef().set(S.settings)))}catch(e){toast(errMsg(e))}finally{S.pending--;setSync()}
 }
@@ -1146,7 +1146,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.17.3",APP_BUILD="3 Dec 2026";
+const APP_VERSION="1.18.1",APP_BUILD="3 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1175,11 +1175,88 @@ async function statsPing(force){if(!window.__PWA||!STATS.url||!STATS.key||_stats
   try{const r=await statsRpc("ping",{p_id:id,p_first:new Date(lsGet("kb.sFirst",now)).toISOString(),p_platform:statsPlatform(),p_plan:plan(),p_ver:APP_VERSION,p_opens:lsGet("kb.sOpens",1),p_installed:inst,p_email:em||null});if(r.ok){lsSet("kb.sLast",now);lsSet("kb.sSig",sig)}}catch(e){}
   _statsBusy=false}
 function statsBoot(){if(!window.__PWA)return;try{statsId();lsSet("kb.sOpens",lsGet("kb.sOpens",0)+1)}catch(e){return}
-  setTimeout(()=>{statsPing(false);planSync(false);admPendSync(false)},3000);
+  setTimeout(()=>{statsPing(false);planSync(false);admPendSync(false);csSync(false).catch(()=>{})},3000);
   // While the app is open, re-check the plan every 30 s so a change by the admin shows up by itself.
-  setInterval(()=>{if(document.visibilityState==="visible")planSync(false)},30000);
+  setInterval(()=>{if(document.visibilityState==="visible"){planSync(false);csSync(false).catch(()=>{})}},30000);
   window.addEventListener("appinstalled",()=>setTimeout(()=>statsPing(true),1500));
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){statsPing(false);planSync(false);admPendSync(false)}})}
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){statsPing(false);planSync(false);admPendSync(false);csSync(false).catch(()=>{})}else csSync(false).catch(()=>{})})}
+/* ---------------- Cloud sync (opt-in, per phone) ---------------- */
+// Entries and settings are copied to Kharcha Book's database (the owner's Supabase) and back, linked to the Google email,
+// so an entry added on another phone, or added for you by your assistant, shows up here on its own.
+// Off until turned on under Google account & backup. The first sync uses the Google sign-in; after that a private sync key.
+// Newest change wins (updatedAt). Deleted-for-good entries travel as tombstones so they don't come back.
+const CS={on:()=>!!(window.__PWA&&STATS.url&&GD.on()&&lsGet("kb.csOn",false)&&curEmail()),
+  st:()=>{const e=curEmail(),c=lsGet("kb.cs",null);return c&&c.e===e?c:{e,k:"",rev:0,full:true,last:0,err:""}},
+  save:c=>lsSet("kb.cs",c),
+  out:()=>{const o=lsGet("kb.csOut",null);return o&&o.ids&&o.gone?o:{ids:{},gone:{},set:false}}};
+let _csBusy=false,_csT=null,_csAgain=false;
+function csMark(list,purged){if(!CS.on())return;const o=CS.out(),now=Date.now();
+  for(const t of list||[]){if(!t||!t.id)continue;if(purged){o.gone[t.id]={id:t.id,date:t.date,purged:true,updatedAt:now};delete o.ids[t.id]}else{o.ids[t.id]=1;delete o.gone[t.id]}}
+  lsSet("kb.csOut",o);csSoon()}
+function csMarkSettings(){if(!CS.on())return;const o=CS.out();o.set=true;lsSet("kb.csOut",o);csSoon()}
+function csSoon(d){clearTimeout(_csT);_csT=setTimeout(()=>csSync(false).catch(()=>{}),d==null?1500:d)}
+function csIndex(){const m={};for(const mo in S.months){const it=S.months[mo].items||{};for(const id in it)m[id]=mo}return m}
+const csU=t=>Math.floor(+(t&&(t.updatedAt||t.createdAt))||0);
+function csApply(rows,set,added){let n=0;const idx=csIndex(),gone=CS.out().gone;
+  const drop=(mo,id)=>{const it=Object.assign({},S.months[mo].items);delete it[id];S.months[mo].items=it};
+  for(const row of rows||[]){const d=row&&row.d;if(!d||typeof d!=="object"||!d.id)continue;const u=Math.floor(+row.u||0);
+    const mo=idx[d.id],cur=mo&&S.months[mo].items[d.id];
+    if(cur&&csU(cur)>=u)continue;if(gone[d.id]&&gone[d.id].updatedAt>=u)continue;
+    if(d.purged){if(cur){drop(mo,d.id);delete idx[d.id];n++}continue}
+    if(typeof d.date!=="string"||!/^\d{4}-\d{2}-\d{2}/.test(d.date)||!(+d.amount>=0))continue;
+    const m=monthOf(d.date);if(cur&&mo!==m)drop(mo,d.id);
+    S.months[m]=S.months[m]||{items:{}};S.months[m].items=Object.assign({},S.months[m].items,{[d.id]:Object.assign({},d,{amount:+d.amount,updatedAt:u})});idx[d.id]=m;n++;
+    if(!cur&&!d.deleted&&added)added.push(d)}
+  if(set&&set.d&&typeof set.d==="object"&&Array.isArray(set.d.cats)&&(!S.settings||Math.floor(+set.u||0)>Math.floor(+S.settings._u||0))){S.settings=Object.assign({},set.d,{_u:Math.floor(+set.u)});n++}
+  if(n){bump();saveLocal();markDirty();autoBackupSoon();render()}
+  return n}
+async function csSync(force,retried){if(!CS.on()||!navigator.onLine)return false;if(_csBusy){_csAgain=true;return false}
+  let c=CS.st();const tok=GD.token();if(!c.k&&!tok){if(force)throw new Error("need_tap");return false}
+  _csBusy=true;const added=[],first=c.full;let got=0;
+  try{const o=CS.out(),idx=csIndex(),items=[];
+    if(c.full){for(const id in idx)items.push(S.months[idx[id]].items[id])}
+    else for(const id in o.ids){const mo=idx[id];if(mo)items.push(S.months[mo].items[id])}
+    for(const id in o.gone)if(!idx[id])items.push(o.gone[id]);
+    const send=items.filter(Boolean).map(t=>Object.assign({},t,{updatedAt:csU(t)}));
+    const sent={};send.forEach(t=>sent[t.id]=t.updatedAt);
+    const setU=S.settings?Math.floor(+S.settings._u||0):-1;
+    const sendSet=(c.full||o.set)&&S.settings?Object.assign({},S.settings,{_u:setU}):null;
+    let i=0,more=true,round=0;
+    while(round<60&&(round===0||i<send.length||more)){round++;
+      const chunk=send.slice(i,i+400);i+=chunk.length;
+      const r=await statsRpc("sync_entries",{p_token:c.k?null:tok,p_key:c.k||null,p_items:chunk,p_settings:round===1?sendSet:null,p_since:c.rev||0});
+      const j=await r.json().catch(()=>null);
+      if(!r.ok){const msg=JSON.stringify(j||"");
+        if(c.k&&/bad key/i.test(msg)&&!retried){c.k="";c.rev=0;c.full=true;CS.save(c);_csBusy=false;return csSync(force,true)}
+        throw new Error(/bad token/i.test(msg)?"need_tap":(j&&j.message)||"Cloud sync failed")}
+      if(!j||j.email!==curEmail())throw new Error("Cloud sync answered for a different Google account");
+      got+=csApply(j.items,j.settings,added);
+      c.k=j.key||c.k;c.rev=Math.max(+c.rev||0,+j.rev||0);more=!!j.more;CS.save(c)}
+    const o2=CS.out(),idx2=csIndex();
+    for(const id in o2.ids){const mo=idx2[id],t=mo&&S.months[mo].items[id];if(!t||(sent[id]!=null&&csU(t)===sent[id]))delete o2.ids[id]}
+    for(const id in o2.gone){if(sent[id]!=null&&o2.gone[id].updatedAt===sent[id])delete o2.gone[id]}
+    if(o2.set&&sendSet&&Math.floor(+(S.settings&&S.settings._u)||0)===setU)o2.set=false;
+    lsSet("kb.csOut",o2);c.full=false;c.last=Date.now();c.err="";CS.save(c);
+    const a=added.filter(t=>t.type!=="transfer");
+    if(a.length&&!first)toast(a.length===1?"Added from cloud: "+inr(+a[0].amount)+" · "+(a[0].desc||cat(a[0].cat).name):a.length+" entries added from cloud");
+    else if(first&&got)toast("Cloud sync on · "+got+" entries brought here");
+    setSync();return true}
+  catch(e){c=CS.st();c.err=e.message==="need_tap"?"Sign in with Google again to sync.":e.message;CS.save(c);if(force)throw e;return false}
+  finally{_csBusy=false;if(_csAgain){_csAgain=false;csSoon(500)}}}
+function csBlock(){if(!window.__PWA||!STATS.url)return "";const on=!!lsGet("kb.csOn",false),c=CS.st();
+  const when=c.last?new Date(c.last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"Not yet";
+  return '<h3 style="margin:22px 0 8px">Cloud sync</h3>'+(on?
+    '<div class="muted small" style="margin-bottom:10px"><b>On.</b> Your entries are also kept in Kharcha Book\'s cloud database, linked to '+esc(curEmail()||"your Google email")+', and synced both ways. An entry added on another phone, or added for you by your assistant, shows up here on its own. Last sync: '+esc(when)+'</div>'+
+    (c.err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:10px">Last time there was a problem: '+esc(c.err)+'</div>':"")+
+    '<div class="row"><button class="btn" id="csnow">Sync now</button><button class="btn ghost" id="csoff">Turn off cloud sync</button></div>':
+    '<div class="muted small" style="margin-bottom:10px">Off. Turn on to also keep your entries in Kharcha Book\'s cloud database and sync them both ways, so entries added on another phone, or by your assistant, show up here on their own. Your entries are then stored on the app owner\'s server, linked to your Google email.</div><button class="btn" id="cson">Turn on cloud sync</button>')+
+    '<div id="csres" style="margin-top:10px"></div>'}
+function csWire(){const out=t=>{const o=$("#csres");if(o)o.innerHTML=t};
+  const bad=e=>out('<div class="banner" style="background:var(--bad-soft)">'+esc(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)+'</div>');
+  const run=()=>{out('<div class="muted small">Syncing…</div>');const c=CS.st();return (c.k?Promise.resolve():getToken(true)).then(()=>csSync(true))};
+  const on=$("#cson");if(on)on.onclick=()=>{lsSet("kb.csOn",true);const c=CS.st();c.full=true;CS.save(c);run().then(()=>{driveSheet();render();toast("Cloud sync on")}).catch(bad)};
+  const now=$("#csnow");if(now)now.onclick=()=>{const c=CS.st();c.full=true;CS.save(c);run().then(()=>{driveSheet();toast("Synced")}).catch(bad)};
+  const off=$("#csoff");if(off)off.onclick=()=>{lsSet("kb.csOn",false);driveSheet();render();toast("Cloud sync off. Your entries stay on this phone.")}}
 // Admin read: the server checks the Google sign-in token with Google and only answers the admin's email.
 async function adminUsers(){if(!STATS.url||!STATS.key)throw new Error("Server not set up yet");
   const at=await getToken(true);const r=await statsRpc("admin_installs",{p_token:at});const j=await r.json().catch(()=>null);
@@ -1896,10 +1973,10 @@ function driveSheet(){const on=GD.on();const last=lsGet("kb.gLast",0);const err=
     '<h3 style="margin:22px 0 8px">Visible copy in My Drive</h3>'+(GD.full()?
       '<div class="muted small" style="margin-bottom:10px"><b>On.</b> A copy is also saved in <b>My Applications › Kharcha book App › Backup</b>, and change files dropped in that folder are added on their own. This needs full access to your Drive.</div><button class="btn" id="gfoff">Turn off visible copy</button>':
       '<div class="muted small" style="margin-bottom:10px">Off. Turn on only if you also want a copy you can see in My Drive (and to add changes by dropping files there). Google then asks for full access to your Drive, and may show "Google hasn\'t verified this app".</div><button class="btn" id="gfon">Turn on visible copy</button>')+
-    '<div id="gfres" style="margin-top:10px"></div>'+gmailBlock():
+    '<div id="gfres" style="margin-top:10px"></div>'+csBlock()+gmailBlock():
   '<div class="muted small" style="margin-bottom:12px">Sign in with your Google account. Your entries are then backed up on their own to a private Kharcha Book folder in <b>your own</b> Google Drive. There is no Kharcha Book server: nobody else can see your data. On a new phone, sign in with the same account to get everything back. Signing in does not give access to your email.</div>'+
     '<button class="btn primary block" id="gcon">Sign in with Google</button><div id="gres" style="margin-top:10px"></div>'+cidBox),()=>{
-    const out=t=>{const o=$("#gres");if(o)o.innerHTML=t};
+    const out=t=>{const o=$("#gres");if(o)o.innerHTML=t};csWire();
     const con=$("#gcon");if(con)con.onclick=()=>{if(!GD.clientId()){out('<div class="banner" style="background:var(--bad-soft)">Add a Google Client ID under Advanced first.</div>');return}closeSheet();signIn()};
     const cs=$("#gcsave");if(cs)cs.onclick=()=>{const v=$("#gcid").value.trim();if(v&&!/\.apps\.googleusercontent\.com$/.test(v)){out('<div class="banner" style="background:var(--bad-soft)">Client ID must end with "…apps.googleusercontent.com".</div>');return}lsSet("kb.gclient",v);_tc=null;out('<div class="muted small">Saved.</div>')};
     const gn=$("#gnow");if(gn)gn.onclick=()=>{out('<div class="muted small">Backing up…</div>');lsSet("kb.gStamp",-1);driveBackupNow(true).then(ok=>{closeSheet();render();if(lsGet("kb.gRestore",null))restoreSheet();else if(ok)toast("Backed up to Drive")}).catch(e=>out(bad(e)))};
