@@ -1184,7 +1184,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.18.3",APP_BUILD="4 Dec 2026";
+const APP_VERSION="1.19.0",APP_BUILD="4 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1448,6 +1448,19 @@ function txSheet(t,isNew,extra){
       delete nt._onSave;writeTxs([nt]);finish()});
   });
 }
+/* one day's spends, opened by tapping a date on the Daily calendar */
+function daySheet(d){const list=txList().filter(t=>t.date===d).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  let spent=0,inc=0;for(const t of list){if(!posted(t))continue;if(t.type==="expense")spent+=t.amount;else if(t.type==="refund")spent-=t.amount;else if(t.type==="income")inc+=t.amount}
+  const dt=new Date(d+"T00:00:00");const full=dt.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const prev=addDays(d,-1),next=addDays(d,1),canNext=next<=todayStr();const rev=list.filter(t=>!posted(t)).length;
+  let h='<div class="shead"><h3>'+esc(dLabel(d)==="Today"||dLabel(d)==="Yesterday"?dLabel(d)+", "+dShort(d):dLabel(d))+'</h3>'+closeBtn+'</div>'+
+   '<div class="muted small" style="margin-top:-6px;margin-bottom:10px">'+esc(full)+'</div>'+
+   '<div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:10px"><div><div class="muted small">Spent this day</div><div class="num" style="font-size:24px;font-weight:700">'+inr(Math.max(0,r2(spent)))+'</div>'+(inc>0?'<div class="small" style="color:var(--good);font-weight:600">+'+inr(inc)+' income</div>':'')+'</div>'+
+   '<div class="row" style="gap:6px"><button class="btn sm" data-act="daygo" data-d="'+prev+'" aria-label="Previous day">'+ICON.left+dShort(prev)+'</button>'+(canNext?'<button class="btn sm" data-act="daygo" data-d="'+next+'" aria-label="Next day">'+dShort(next)+ICON.right+'</button>':'')+'</div></div>';
+  if(!list.length)h+='<div class="empty">Nothing recorded on this day.</div>';
+  else{const sm=S.selMode;S.selMode=false;h+='<div class="muted small" style="margin-bottom:2px">'+list.length+(list.length===1?" entry":" entries")+(rev?" · "+rev+" in review, not counted":"")+'</div><div class="daylist">'+list.map(t=>txRow(t)).join("")+'</div>';S.selMode=sm}
+  h+='<button class="btn block" data-act="dayadd" data-d="'+d+'" style="margin-top:14px">+ Add a spend for this day</button>';
+  openSheet(h)}
 function addFlow(type){txSheet({type:type||"expense"},true,window.__PWA?'<button type="button" class="btn block" data-act="shot" style="margin-bottom:14px">📷 Add from payment screenshot</button>':"")}
 
 /* ---------- add from a payment screenshot (Claude reads the image) ---------- */
@@ -2229,7 +2242,9 @@ document.addEventListener("click",e=>{
     case "mnext":S.fcat="";S.fpm="";S.sort="date";S.all=false;S.month=addMonths(S.month,1);S.limit=0;render();break;
     case "allm":S.all=!S.all;S.limit=0;render();break;
     case "pickm":S.all=false;S.month=b.dataset.m;render();window.scrollTo(0,0);break;
-    case "day":S.q="";S.tab="txns";S.ftype="all";try{history.replaceState(history.state,"","#txns")}catch(err){}render();setTimeout(()=>{const el=[...document.querySelectorAll(".dayhead")].find(x=>x.firstChild.textContent===dLabel(b.dataset.d));if(el)el.scrollIntoView({block:"start"});else toast("Nothing spent on "+dShort(b.dataset.d))},30);break;
+    case "day":daySheet(b.dataset.d);break;
+    case "daygo":daySheet(b.dataset.d);break;
+    case "dayadd":txSheet({type:"expense",date:b.dataset.d},true);break;
     case "fcat":S.fcat=id;S.ftype="all";go("txns");break;
     case "tab-txns":go("txns");break;
     case "ftype":S.ftype=b.dataset.k;render();break;
