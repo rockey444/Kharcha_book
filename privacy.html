@@ -12,11 +12,11 @@ h1{color:var(--accent);margin:0 0 4px}h2{font-size:1.1rem;margin-top:28px}
 section{background:var(--card);border-radius:12px;padding:4px 18px 12px;margin-top:16px}
 </style></head><body><main>
 <h1>Privacy Policy</h1>
-<div class="muted">Kharcha Book · Last updated 2 December 2026</div>
+<div class="muted">Kharcha Book · Last updated 3 December 2026</div>
 
 <section>
 <h2>Summary</h2>
-<p>Kharcha Book is a personal expense tracker. Your entries are stored on your own device. We never collect or store your expenses, income or any other financial data, and we do not sell or share your data with anyone. The only thing the app sends to us is a small anonymous usage count, described below.</p>
+<p>Kharcha Book is a personal expense tracker. Your entries are stored on your own device. Unless you turn on Cloud sync, we never collect or store your expenses, income or any other financial data, and we do not sell or share your data with anyone. The only thing the app sends to us is a small anonymous usage count, described below.</p>
 </section>
 
 <section>
@@ -35,6 +35,7 @@ section{background:var(--card);border-radius:12px;padding:4px 18px 12px;margin-t
 
 <h2>Optional features</h2>
 <p><b>Visible Drive backup:</b> only if you turn it on, the app asks for wider Drive access to save a copy in a folder you can see and to import files you place there.</p>
+<p><b>Cloud sync:</b> only if you turn it on (Google account &amp; backup → Cloud sync), your entries and settings are also stored in Kharcha Book's database (Supabase), linked to your Google email, and synced both ways between your devices. The database's access rules let only your own Google sign-in, or a private sync key kept on your device, read or change them; the app's owner can see them as the database administrator. Turning it off stops syncing on that device; to have your synced entries deleted from the database, ask the owner.</p>
 <p><b>Gmail spends:</b> only if you turn it on, the app asks for read-only Gmail access and reads bank, UPI and card alert emails on your phone to add transactions. Emails are processed on your device and are not stored elsewhere.</p>
 <p><b>Claude AI features:</b> if you add your own Anthropic API key, text or images you choose to send (for example a payment screenshot or a question) are sent from your phone directly to Anthropic's API to get an answer. Your key is stored only on your device.</p>
 
