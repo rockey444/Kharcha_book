@@ -1,4 +1,4 @@
-const C="kb-3d49c399a5";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png","sc-quick.png","sc-add.png","sc-income.png","sc-udhaar.png"];
+const C="kb-9840b5145e";const ASSETS=["./","index.html","manifest.webmanifest","xlsx.full.min.js","anthropic-sdk.mjs","icon-192.png","icon-512.png","icon-maskable-512.png","favicon.png","apple-touch-icon.png","sc-quick.png","sc-add.png","sc-income.png","sc-udhaar.png"];
 const B=C.slice(3),isNew=t=>t.indexOf('name="kb-build" content="'+B+'"')>0,htm=t=>new Response(t,{headers:{"content-type":"text/html; charset=utf-8"}});
 /* the page is fetched by a URL no cache has seen, and kept only if it is this very build, so a stale copy can never get stuck */
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>Promise.all([c.addAll(ASSETS.filter(u=>u!=="index.html").map(u=>new Request(u,{cache:"reload"}))),
