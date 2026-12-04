@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="kb-build" content="3d49c399a5"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><title>Kharcha Book</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="kb-build" content="9840b5145e"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><title>Kharcha Book</title>
 <meta name="theme-color" content="#0F5B4C" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16201D" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -339,6 +339,7 @@ const PLAN_FEATURES=[
   {id:"summary",  name:"Monthly summary report",                         free:true, pro:true},
   {id:"udhaar",   name:"Udhaar: money lent and borrowed, with reminders", free:true, pro:true},
   {id:"goals",    name:"Savings goals",                                  free:true, pro:true},
+  {id:"bankcard", name:"Bank balance and credit card bill due",          free:true, pro:true},
   {id:"shortcuts",name:"Home screen shortcuts (Quick add, Udhaar)",      free:true, pro:true},
   {id:"lock",     name:"App lock with PIN or fingerprint",               free:true, pro:true},
   {id:"recurring",name:"Recurring payments and EMIs",                    free:3,    pro:true, freeNote:"Up to 3", proNote:"Unlimited"},
@@ -667,6 +668,82 @@ function goalAddSheet(id){const x=(st().goals||{})[id];if(!x)return;let sign=1;
     $("#gaf").onsubmit=e=>{e.preventDefault();const a=udNum($("#gaa").value);if(!(a>0)){toast("Enter an amount");return}const before=goalSaved(x),aid=uid(),amt=sign>0?a:-Math.min(a,before);
       saveSettings(s=>{const g=s.goals[id];g.adds=Object.assign({},g.adds,{[aid]:{id:aid,date:$("#gad").value||todayStr(),amount:amt}});g.updatedAt=Date.now()});closeSheet();
       const after=r2(before+amt);toast(before<+x.target&&after>=+x.target?"🎉 Goal reached: "+x.name+"!":(amt>0?inr(amt)+" added · ":inr(-amt)+" taken out · ")+Math.floor(after/(+x.target)*100)+"% done")}})}
+/* ---------------- bank balance & credit card bill due ----------------
+   Spending counts a card purchase in the month you buy. The bank only loses that money when the card bill is paid,
+   so the bank balance here ignores card spends and drops on the bill payment; "Card bill due" shows what is still owed.
+   settings.bank = {amount,date,setAt} (bank balance told by the user), settings.cardDue = {KEY:{amount,date,setAt}} (exact card due). */
+const CARD_BANKS=["sbi","icici","hdfc","axis","kotak","amex","idfc","indusind","yes","au","rbl","onecard","bob","federal","hsbc","citi","standard chartered","sc","pnb","canara","union"];
+function isCardPm(pm){pm=String(pm||"");return /card|\bcc\b/i.test(pm)&&!/debit/i.test(pm)}
+function cardKey(s){const low=" "+String(s||"").toLowerCase().replace(/^upi\s*·\s*/,"").replace(/[^a-z0-9 ]/g," ")+" ";const b=CARD_BANKS.find(x=>low.includes(" "+x+" "));
+  if(b)return b.toUpperCase();const w=low.trim().split(/\s+/)[0]||"";return w&&!/^(credit|card|cc|upi)$/.test(w)?w.toUpperCase():""}
+function isCardBill(t){if(t.type!=="transfer")return false;const d=String(t.desc||"");if(/card|\bcred\b|\bcc\b/i.test(d))return true;return t.cat==="cardpay"&&!/wallet|top ?up|self|own account|\bfd\b|\brd\b|home/i.test(d)}
+/* effect of one entry: b = change in bank, c = change in card due, k = card (null = card not known) */
+function bcEffect(t){if(!posted(t))return null;const a=+t.amount||0;const card=isCardPm(t.pm);
+  if(t.type==="expense")return card?{b:0,c:a,k:cardKey(t.pm)}:{b:-a,c:0};
+  if(t.type==="refund"||t.type==="income")return card?{b:0,c:-a,k:cardKey(t.pm)}:{b:a,c:0};
+  if(t.type==="transfer"){if(isCardBill(t))return {b:card?0:-a,c:-a,k:cardKey(t.desc)||null};return card?{b:0,c:a,k:cardKey(t.pm)}:{b:-a,c:0}}
+  return null}
+const bcAfter=(t,a)=>t.date>a.date||(t.date===a.date&&(t.createdAt||0)>(a.setAt||0));
+function bankBalance(end){const a=st().bank;if(!a||a.amount==null||a.amount==="")return null;let v=+a.amount;
+  for(const t of txList()){const e=bcEffect(t);if(!e||!e.b)continue;const af=bcAfter(t,a);
+    if(end>=a.date){if(af&&t.date<=end)v+=e.b}else if(t.date>end&&!af)v-=e.b}
+  return r2(v)}
+function cardKeys(){const set=new Set();for(const p of st().pms||[])if(isCardPm(p)){const k=cardKey(p);if(k)set.add(k)}
+  for(const t of txList())if(isCardPm(t.pm)){const k=cardKey(t.pm);if(k)set.add(k)}for(const k in st().cardDue||{})set.add(k);return [...set].sort()}
+/* card due at the end of day `end`, per card. No exact amount told: estimate = card spends since the start of last month − bills paid this month */
+function cardDues(end){const keys=cardKeys(),anch=st().cardDue||{},m=monthOf(end),from=addMonths(m,-1)+"-01",payFrom=m+"-01";
+  const due={},how={};keys.forEach(k=>{const a=anch[k];if(a&&a.amount!==""&&a.amount!=null){due[k]=+a.amount;how[k]="set"}else{due[k]=0;how[k]="est"}});let loose=0;
+  for(const t of txList()){const e=bcEffect(t);if(!e||!e.c)continue;
+    const k=e.k&&e.k in due?e.k:null;
+    if(k&&how[k]==="set"){const a=anch[k];const af=bcAfter(t,a);if(end>=a.date){if(af&&t.date<=end)due[k]+=e.c}else if(t.date>end&&!af)due[k]-=e.c;continue}
+    if(t.date>end)continue;
+    if(e.c<0&&isCardBill(t)){if(t.date<payFrom)continue;if(k)due[k]+=e.c;else loose+=-e.c;continue}
+    if(t.date<from)continue;if(k)due[k]+=e.c;else if(e.c>0&&keys.length)due[keys[0]]+=e.c;else loose+=-e.c}
+  /* a bill payment that does not name the card pays the card that owes most */
+  while(loose>0.004){const k=keys.filter(x=>how[x]==="est"&&due[x]>0.004).sort((a,b)=>due[b]-due[a])[0];if(!k)break;const p=Math.min(loose,due[k]);due[k]-=p;loose-=p}
+  const out=keys.map(k=>({k,v:r2(Math.max(0,due[k])),how:how[k]})).filter(x=>x.v>0.004||x.how==="set");return {list:out,total:r2(out.reduce((a,x)=>a+x.v,0)),est:out.some(x=>x.how==="est")}}
+function bankFlow(list){let inc=0,spent=0,bills=0,tr=0,card=0;for(const t of list){const e=bcEffect(t);if(!e)continue;
+    if(t.type==="income"&&e.b)inc+=e.b;else if(t.type==="transfer"&&isCardBill(t))bills+=-e.b;else if(t.type==="transfer")tr+=-e.b;else if(e.b)spent+=-e.b;
+    if((t.type==="expense"||t.type==="refund")&&isCardPm(t.pm))card+=e.c}
+  return {inc:r2(inc),spent:r2(spent),bills:r2(bills),tr:r2(tr),card:r2(card),net:r2(inc-spent-bills-tr)}}
+function bcEnd(){const t=todayStr(),e=S.month+"-"+pad(daysIn(S.month));return e<t?e:t}
+function bankCardPanel(){if(S.all)return "";const end=bcEnd(),cur=S.month===monthOf(todayStr());const f=bankFlow(monthTx(S.month));const bal=bankBalance(end);const cd=cardDues(end);
+  if(!cd.list.length&&!f.card&&!f.bills&&bal==null&&!f.inc)return "";
+  const when=cur?"now":"on "+dShort(end);
+  let h='<section class="panel" id="bankcard"><div class="ph"><h2>Bank &amp; credit card</h2><button class="link" data-act="bcinfo">How it works</button></div>';
+  h+='<div class="grid2" style="margin-bottom:6px"><div class="stat" style="background:var(--surface-2);border:0"><div class="k">Bank balance '+when+'</div>'+(bal==null?'<div class="s" style="margin:4px 0 6px">Tell the app once and it keeps it up to date.</div><button class="btn sm primary" data-act="bankset">Set bank balance</button>':'<div class="v num '+(bal<0?"neg":"")+'">'+inr(bal)+'</div><div class="s">Card spends not taken out till the bill is paid · <button class="link" data-act="bankset">Change</button></div>')+'</div>';
+  h+='<div class="stat" style="background:var(--surface-2);border:0"><div class="k">Card bill due</div><div class="v num '+(cd.total>0?"neg":"")+'">'+inr(cd.total)+'</div><div class="s">'+(cd.est&&cd.total>0?"Estimate · ":"")+'To pay from the bank · <button class="link" data-act="cardset">'+(cd.est?"Set exact":"Change")+'</button></div></div></div>';
+  if(cd.list.length>1)h+=cd.list.map(x=>'<div class="kv"><span>'+esc(x.k)+' card'+(x.how==="est"?' <span class="muted small">estimate</span>':'')+'</span><b class="num">'+inr(x.v)+'</b></div>').join("");
+  if(bal!=null)h+='<div class="kv" style="font-size:15px"><span><b>Free after card bills</b></span><b class="num '+(bal-cd.total<0?"neg":"pos")+'">'+inr(r2(bal-cd.total))+'</b></div>';
+  h+='<div class="flabel" style="margin:12px 0 2px">'+MON[+S.month.slice(5)-1]+' in the bank</div>';
+  h+='<div class="kv"><span>Money in (income)</span><b class="num pos">'+inr(f.inc)+'</b></div>';
+  h+='<div class="kv"><span>Paid from bank, UPI &amp; cash</span><b class="num">'+(f.spent?"−"+inr(f.spent):inr(0))+'</b></div>';
+  h+='<div class="kv"><span>Card bills paid</span><b class="num">'+(f.bills?"−"+inr(f.bills):inr(0))+'</b></div>';
+  if(f.tr)h+='<div class="kv"><span>Other transfers</span><b class="num">−'+inr(f.tr)+'</b></div>';
+  h+='<div class="kv"><span><b>Bank change this month</b></span><b class="num '+(f.net<0?"neg":"")+'">'+(f.net>0?"+":"")+inr(f.net)+'</b></div>';
+  if(f.card)h+='<div class="muted small" style="margin-top:8px">'+inr(f.card)+' spent on credit cards this month is in your spending now. It leaves the bank when you pay the card bill.</div>';
+  return h+'</section>'}
+function bankSetSheet(){const a=st().bank||{};const cur=bankBalance(todayStr());
+  openSheet('<div class="shead"><h3>Bank balance</h3>'+closeBtn+'</div><form id="bsf"><div class="field"><label for="bsa">Balance in your bank account right now (₹)</label><input class="inp num" id="bsa" inputmode="decimal" value="'+(cur==null?"":esc(cur))+'" placeholder="100000" required></div>'+
+   '<div class="muted small" style="margin-bottom:12px">Open your bank app, check the balance and type it here. From now on the app adds income and takes out bank, UPI and cash spends and card bill payments on its own. Card spends are not taken out until you pay the card bill. If you have more than one account, add them together.</div>'+
+   '<div class="row" style="flex-wrap:nowrap">'+(a.date?'<button type="button" class="btn" id="bsoff">Stop showing</button>':'')+'<button class="btn primary block" style="flex:1">Save</button></div></form>',()=>{
+    setTimeout(()=>{try{$("#bsa").focus()}catch(e){}},50);
+    $("#bsf").onsubmit=e=>{e.preventDefault();const v=udNum($("#bsa").value);if(!isFinite(v)){toast("Enter the balance");return}saveSettings(s=>{s.bank={amount:v,date:todayStr(),setAt:Date.now()}});closeSheet();toast("Bank balance saved")};
+    const off=$("#bsoff");if(off)off.onclick=()=>{saveSettings(s=>{delete s.bank});closeSheet();toast("Bank balance removed")}})}
+function cardSetSheet(){const keys=cardKeys(),cd=cardDues(todayStr()),an=st().cardDue||{};const now=k=>{const x=cd.list.find(y=>y.k===k);return x?x.v:0};
+  openSheet('<div class="shead"><h3>Card bill due</h3>'+closeBtn+'</div><form id="csf">'+(keys.length?keys.map((k,i)=>'<div class="field"><label for="cs'+i+'">'+esc(k)+' card: total you owe now (₹)</label><input class="inp num" id="cs'+i+'" data-k="'+esc(k)+'" inputmode="decimal" value="'+(an[k]?esc(now(k)):"")+'" placeholder="Estimate '+esc(inr(now(k)))+'"></div>').join(""):'<div class="empty">No credit card found. Add one in More › Payment methods (its name should have "credit card" in it).</div>')+
+   '<div class="muted small" style="margin-bottom:12px">In the card app, look for <b>Total outstanding</b> (bill amount plus new spends not billed yet) and type it here. After that the app adds new card spends and takes off bill payments on its own. Leave a box empty to let the app estimate.</div>'+
+   (keys.length?'<button class="btn primary block">Save</button>':'')+'</form>',()=>{
+    $("#csf").onsubmit=e=>{e.preventDefault();const ch={};document.querySelectorAll("#csf input[data-k]").forEach(i=>{const raw=i.value.trim();ch[i.dataset.k]=raw===""?null:udNum(raw)});
+      if(Object.values(ch).some(v=>v!=null&&!isFinite(v))){toast("Enter amounts in numbers");return}
+      saveSettings(s=>{s.cardDue=Object.assign({},s.cardDue);for(const k in ch){if(ch[k]==null)delete s.cardDue[k];else s.cardDue[k]={amount:ch[k],date:todayStr(),setAt:Date.now()}}});closeSheet();toast("Card dues saved")}})}
+function bcInfoSheet(){openSheet('<div class="shead"><h3>Bank &amp; credit card</h3>'+closeBtn+'</div><div style="font-size:14px;line-height:1.55">'+
+  '<p><b>Spending</b> counts a card purchase in the month you buy it, the same as a bank or UPI payment.</p>'+
+  '<p><b>Bank balance</b> does not go down for a card purchase. It goes down when you pay the card bill.</p>'+
+  '<p><b>Card bill due</b> is what you still owe on your cards. It goes up with each card spend and down when you pay the bill.</p>'+
+  '<p><b>Free after card bills</b> = bank balance − card bill due. This is the money that is really yours to spend.</p>'+
+  '<p>Example: salary ₹1,00,000 comes in and you buy something for ₹20,000 on a credit card. Spending this month: ₹20,000. Bank balance: ₹1,00,000. Card bill due: ₹20,000. Free after card bills: ₹80,000. Next month you pay the bill: the bank goes down by ₹20,000 and the bill payment is not counted as spending again.</p>'+
+  '<p class="muted small">Card bill payments (CRED, card bill, card payment) are saved as a transfer, so they never count as spending. A payment method is treated as a credit card when its name has "card" in it (not "debit card").</p></div>')}
 /* ---------------- iPhone / iPad ---------------- */
 const IS_IOS=(()=>{try{const u=navigator.userAgent||"";return /iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)}catch(e){return false}})();
 const IOS_APP=IS_IOS&&(navigator.standalone===true||(()=>{try{return matchMedia("(display-mode: standalone)").matches}catch(e){return false}})());
@@ -835,7 +912,7 @@ function parseText(raw){
   const isSms=/debited|credited|a\/c|acct|account|txn|upi ref|vpa|avl bal|available bal/i.test(s);
   if(/refund|reversal|reversed|cashback/i.test(low))out.type="refund";
   else if((/credited|received|salary|deposited|\b(mila|mile|mili)\b/i.test(low)||/मिले|मिला|मिली|तनख्वाह|सैलरी/.test(low))&&!/debited/i.test(low))out.type="income";
-  else if(/credit card bill|card payment|cred club|cred ·|bill payment/i.test(low))out.type="transfer";
+  else if(/credit card bill|card bill|card payment|cred club|cred ·|\bcred\b|bill payment/i.test(low))out.type="transfer";
   else out.type="expense";
   // date
   out.date=todayStr();
@@ -1016,7 +1093,7 @@ function viewHome(){
   const limit=+st().budget.monthly||0;
   let delta="";if(!S.all&&ps.net>0&&s.net>0){const pct=Math.round((s.net-ps.net)/ps.net*100);delta='<div class="delta">'+(pct>0?"▲ ":"▼ ")+Math.abs(pct)+'% vs '+MON[+prevM.slice(5)-1]+'</div>'}
   let bar="";if(!S.all&&limit){const pct=Math.min(100,s.net/limit*100);bar='<div class="bar"><i style="width:'+pct+'%"></i></div><div class="barlbl"><span>'+Math.round(s.net/limit*100)+'% of '+inr(limit)+' limit</span><span>'+(limit-s.net>=0?inr(limit-s.net)+" left":inr(s.net-limit)+" over")+'</span></div>'}
-  h+='<section class="hero"><div class="rupee-mark" aria-hidden="true">₹</div><div class="lbl">Net spending</div><div class="big num">'+inr(s.net)+'</div><div class="meta">After '+inr(s.ref)+' refunds · transfers excluded</div>'+delta+bar+'</section>';
+  h+='<section class="hero"><div class="rupee-mark" aria-hidden="true">₹</div><div class="lbl">Net spending</div><div class="big num">'+inr(s.net)+'</div><div class="meta">After '+inr(s.ref)+' refunds · transfers excluded · card spends count in the month you buy</div>'+delta+bar+'</section>';
   const saved=r2(s.inc-s.net);const rate=s.inc>0?Math.round(saved/s.inc*100):null;
   h+='<div class="grid2"><div class="stat"><div class="k">Total income</div><div class="v num pos">'+inr(s.inc)+'</div><div class="s">'+(n=>n+(n===1?" entry":" entries"))(list.filter(t=>t.type==="income").length)+'</div></div><div class="stat"><div class="k">Income − spending</div><div class="v num '+(saved<0?"neg":"")+'">'+inr(saved)+'</div><div class="s">'+(rate==null?"No income yet":rate<0?"Spent more than you earned":rate+"% saved")+'</div></div></div>';
   // quick actions
@@ -1032,6 +1109,7 @@ function viewHome(){
   h+='</section>';
   // insights
   if(!S.all)h+=insightsPanel();
+  h+=bankCardPanel();
   h+=udhaarPanel();
   h+=goalsHome();
   // pace + heatmap
@@ -1184,7 +1262,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.20.0",APP_BUILD="4 Dec 2026";
+const APP_VERSION="1.21.0",APP_BUILD="4 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1844,7 +1922,7 @@ async function importSeed(){if(!S.seed)return;const rows=S.seed.rows||[];const {
   toast("Bringing in "+txs.length+" entries…");const r=await importTxs(txs,newCats,pms);
   if(S.seed.settings&&!S.settings){} toast(r.added+" entries added"+(r.skipped?", "+r.skipped+" already here":""));}
 async function restoreData(data){if(!data||!data.kharchaBook)throw new Error("Not a Kharcha Book backup");
-  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(data.settings.udhaar)s.udhaar=Object.assign({},data.settings.udhaar,s.udhaar);if(data.settings.goals)s.goals=Object.assign({},data.settings.goals,s.goals);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
+  if(data.settings)await saveSettings(s=>{for(const c of data.settings.cats||[])if(!s.cats.some(x=>x.id===c.id))s.cats.push(c);for(const p of data.settings.pms||[])if(!s.pms.includes(p))s.pms.push(p);s.recurring=Object.assign({},data.settings.recurring||{},s.recurring);s.rules=Object.assign({},data.settings.rules||{},s.rules);if(data.settings.udhaar)s.udhaar=Object.assign({},data.settings.udhaar,s.udhaar);if(data.settings.goals)s.goals=Object.assign({},data.settings.goals,s.goals);if(data.settings.bank&&!s.bank)s.bank=data.settings.bank;if(data.settings.cardDue)s.cardDue=Object.assign({},data.settings.cardDue,s.cardDue);if(!s.budget.monthly&&data.settings.budget)s.budget=data.settings.budget});
   const have=new Set(txList().map(t=>t.id));const txs=(data.transactions||[]).filter(t=>t&&t.id&&!have.has(t.id));if(txs.length)await writeTxs(txs);return txs.length}
 function importSheet(){openSheet('<div class="shead"><h3>Import or restore</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Pick an Excel file exported from My Expenses or from this app, a CSV with Date, Description, Amount columns, or a full backup (.json). Entries already here are skipped.</div><input type="file" id="impf" accept=".xlsx,.xls,.csv,.json" class="inp" style="padding:10px;height:auto">'+(window.__PWA?'<button class="btn block" style="margin-top:10px" data-act="drive">Restore from Google Drive</button>':"")+'<div id="impres" style="margin-top:12px"></div>',()=>{
   $("#impf").onchange=async e=>{const f=e.target.files[0];if(!f)return;const out=$("#impres");out.innerHTML='<div class="muted">Reading '+esc(f.name)+'…</div>';
@@ -2322,6 +2400,9 @@ document.addEventListener("click",e=>{
     case "lockafter":lsSet("kb.lock",Object.assign({},lockCfg(),{after:+b.dataset.v}));lockSheet();break;
     case "lockbio":{const c=lockCfg();if(!c)break;if(c.bio){lsSet("kb.lock",Object.assign({},c,{bio:null}));lockSheet();toast(BIOC+" unlock off")}else bioRegister().then(id=>{lsSet("kb.lock",Object.assign({},lockCfg(),{bio:id}));lockSheet();toast(BIOC+" unlock on")}).catch(()=>toast(BIOC+" was not set up"));break}
     case "shortcuts":openSheet('<div class="shead"><h3>Home screen shortcuts</h3>'+closeBtn+'</div><div style="font-size:14.5px;line-height:1.55"><p style="margin:0 0 10px"><b>1.</b> On your phone\'s home screen, touch and hold the <b>Kharcha Book</b> icon.</p><p style="margin:0 0 10px"><b>2.</b> A small menu opens with <b>Quick add by voice</b>, <b>Add expense</b>, <b>Add income</b> and <b>Udhaar</b>. Tap one to jump straight there.</p><p style="margin:0 0 10px"><b>3.</b> For a one-tap icon, drag any of them out of the menu and drop it on the home screen.</p><p class="muted small" style="margin:0">Shortcuts need the installed app (Add to Home screen / Install app in Chrome). After an update, remove and add the shortcut again if it does not show.</p></div>');break;
+    case "bankset":bankSetSheet();break;
+    case "cardset":cardSetSheet();break;
+    case "bcinfo":bcInfoSheet();break;
     case "goalnew":goalEditSheet(null);break;
     case "goaledit":goalEditSheet(id);break;
     case "goaladd":goalAddSheet(id);break;
