@@ -966,9 +966,16 @@ async function purgeTxs(list){ // permanent delete: rewrite month docs
   S.pending++;setSync();
   try{for(const m of ms)await queued("m:"+m,()=>withRetry(()=>monthRef(m).set({items:S.months[m].items})))}catch(e){toast(errMsg(e))}finally{S.pending--;setSync()}
 }
+// Each udhaar record carries its own updatedAt, so cloud sync can merge record by record (newest wins).
+function udStamp(old,cur){const ch=[];if(!cur)return ch;const now=Date.now();
+  for(const id in cur){const x=cur[id];if(!x||typeof x!=="object")continue;const o=old&&old[id];
+    if(!o||JSON.stringify(o)!==JSON.stringify(x)){x.id=x.id||id;x.updatedAt=Math.max(now,Math.floor(+(o&&o.updatedAt)||0)+1);ch.push(id)}}
+  return ch}
+function udMerge(a,b){const m=Object.assign({},a||{});for(const id in b||{}){const x=b[id];if(!x||typeof x!=="object")continue;const y=m[id];
+  if(!y||Math.floor(+(x.updatedAt||x.createdAt)||0)>Math.floor(+(y.updatedAt||y.createdAt)||0))m[id]=x}return m}
 async function saveSettings(patchFn){
-  const s=JSON.parse(JSON.stringify(st()));patchFn(s);s._u=Date.now();S.settings=s;bump();render();
-  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();csMarkSettings();return}
+  const s=JSON.parse(JSON.stringify(st()));const ud0=JSON.stringify(s.udhaar||{});patchFn(s);s._u=Date.now();const udCh=udStamp(JSON.parse(ud0),s.udhaar);S.settings=s;bump();render();
+  if(S.mode!=="cloud"){saveLocal();markDirty();autoBackupSoon();csMarkSettings();csMarkUd(udCh);return}
   S.pending++;setSync();
   try{await queued("settings",()=>withRetry(()=>setRef().set(S.settings)))}catch(e){toast(errMsg(e))}finally{S.pending--;setSync()}
 }
@@ -1250,7 +1257,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.21.0",APP_BUILD="4 Dec 2026";
+const APP_VERSION="1.22.0",APP_BUILD="15 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -1316,11 +1323,12 @@ function statsBoot(){if(!window.__PWA)return;try{statsId();lsSet("kb.sOpens",lsG
 const CS={on:()=>!!(window.__PWA&&STATS.url&&GD.on()&&lsGet("kb.csOn",false)&&curEmail()),
   st:()=>{const e=curEmail(),c=lsGet("kb.cs",null);return c&&c.e===e?c:{e,k:"",rev:0,full:true,last:0,err:""}},
   save:c=>lsSet("kb.cs",c),
-  out:()=>{const o=lsGet("kb.csOut",null);return o&&o.ids&&o.gone?o:{ids:{},gone:{},set:false}}};
+  out:()=>{const o=lsGet("kb.csOut",null);const r=o&&o.ids&&o.gone?o:{ids:{},gone:{},set:false};r.ud=r.ud||{};return r}};
 let _csBusy=false,_csT=null,_csAgain=false;
 function csMark(list,purged){if(!CS.on())return;const o=CS.out(),now=Date.now();
   for(const t of list||[]){if(!t||!t.id)continue;if(purged){o.gone[t.id]={id:t.id,date:t.date,purged:true,updatedAt:now};delete o.ids[t.id]}else{o.ids[t.id]=1;delete o.gone[t.id]}}
   lsSet("kb.csOut",o);csSoon()}
+function csMarkUd(ids){if(!CS.on()||!ids||!ids.length)return;const o=CS.out();ids.forEach(id=>o.ud[id]=1);lsSet("kb.csOut",o);csSoon()}
 function csMarkSettings(){if(!CS.on())return;const o=CS.out();o.set=true;lsSet("kb.csOut",o);csSoon()}
 function csSoon(d){clearTimeout(_csT);_csT=setTimeout(()=>csSync(false).catch(()=>{}),d==null?1500:d)}
 function csIndex(){const m={};for(const mo in S.months){const it=S.months[mo].items||{};for(const id in it)m[id]=mo}return m}
@@ -1335,9 +1343,27 @@ function csApply(rows,set,added){let n=0;const idx=csIndex(),gone=CS.out().gone;
     const m=monthOf(d.date);if(cur&&mo!==m)drop(mo,d.id);
     S.months[m]=S.months[m]||{items:{}};S.months[m].items=Object.assign({},S.months[m].items,{[d.id]:Object.assign({},d,{amount:+d.amount,updatedAt:u})});idx[d.id]=m;n++;
     if(!cur&&!d.deleted&&added)added.push(d)}
-  if(set&&set.d&&typeof set.d==="object"&&Array.isArray(set.d.cats)&&(!S.settings||Math.floor(+set.u||0)>Math.floor(+S.settings._u||0))){S.settings=Object.assign({},set.d,{_u:Math.floor(+set.u)});n++}
+  if(set&&set.d&&typeof set.d==="object"&&Array.isArray(set.d.cats)&&(!S.settings||Math.floor(+set.u||0)>Math.floor(+S.settings._u||0))){const ud=udMerge(S.settings&&S.settings.udhaar,set.d.udhaar);S.settings=Object.assign({},set.d,{_u:Math.floor(+set.u)});if(Object.keys(ud).length)S.settings.udhaar=ud;n++}
   if(n){bump();saveLocal();markDirty();autoBackupSoon();render()}
   return n}
+// Udhaar records sync one by one (sync_udhaar), so a udhaar added on another phone or by the assistant
+// is merged in without replacing anything else. Needs the sync key from sync_entries.
+function udApply(rows){const U=Object.assign({},(S.settings&&S.settings.udhaar)||{});let n=0,added=0;
+  for(const row of rows||[]){const d=row&&row.d;if(!d||typeof d!=="object"||!d.id||typeof d.person!=="string"||!(+d.amount>0))continue;const u=Math.floor(+row.u||0);
+    const cur=U[d.id];if(cur&&csU(cur)>=u)continue;if(!cur&&!d.removed)added++;U[d.id]=Object.assign({},d,{amount:+d.amount,updatedAt:u});n++}
+  if(n){S.settings=Object.assign({},S.settings||{},{udhaar:U});bump();saveLocal();markDirty();autoBackupSoon();render()}
+  return {n,added}}
+async function csUdSync(c,full){const o=CS.out(),U=(S.settings&&S.settings.udhaar)||{};
+  const send=(full?Object.keys(U):Object.keys(o.ud)).map(id=>U[id]).filter(x=>x&&typeof x==="object").map(x=>Object.assign({},x,{id:x.id,updatedAt:csU(x)}));
+  const sent={};send.forEach(x=>sent[x.id]=x.updatedAt);let i=0,more=true,round=0,got=0;
+  while(round<40&&(round===0||i<send.length||more)){round++;const chunk=send.slice(i,i+300);i+=chunk.length;
+    const r=await statsRpc("sync_udhaar",{p_key:c.k,p_items:chunk,p_since:c.urev||0});const j=await r.json().catch(()=>null);
+    if(!r.ok){if(r.status===404)return 0;throw new Error((j&&j.message)||"Udhaar sync failed")}
+    if(!j||j.email!==curEmail())throw new Error("Cloud sync answered for a different Google account");
+    got+=udApply(j.items).added;c.urev=Math.max(+c.urev||0,+j.rev||0);more=!!j.more;CS.save(c)}
+  const o2=CS.out(),U2=(S.settings&&S.settings.udhaar)||{};
+  for(const id in o2.ud){const x=U2[id];if(!x||(sent[id]!=null&&csU(x)===sent[id]))delete o2.ud[id]}
+  lsSet("kb.csOut",o2);c.ufull=false;CS.save(c);return got}
 async function csSync(force,retried){if(!CS.on()||!navigator.onLine)return false;if(_csBusy){_csAgain=true;return false}
   let c=CS.st();const tok=GD.token();if(!c.k&&!tok){if(force)throw new Error("need_tap");return false}
   _csBusy=true;const added=[],first=c.full;let got=0;
@@ -1360,6 +1386,8 @@ async function csSync(force,retried){if(!CS.on()||!navigator.onLine)return false
       if(!j||j.email!==curEmail())throw new Error("Cloud sync answered for a different Google account");
       got+=csApply(j.items,j.settings,added);
       c.k=j.key||c.k;c.rev=Math.max(+c.rev||0,+j.rev||0);more=!!j.more;CS.save(c)}
+    let udGot=0;if(c.k)udGot=await csUdSync(c,first||c.ufull!==false);
+    if(udGot&&!first)toast(udGot===1?"Udhaar added from cloud":udGot+" udhaar added from cloud");
     const o2=CS.out(),idx2=csIndex();
     for(const id in o2.ids){const mo=idx2[id],t=mo&&S.months[mo].items[id];if(!t||(sent[id]!=null&&csU(t)===sent[id]))delete o2.ids[id]}
     for(const id in o2.gone){if(sent[id]!=null&&o2.gone[id].updatedAt===sent[id])delete o2.gone[id]}
@@ -1374,7 +1402,7 @@ async function csSync(force,retried){if(!CS.on()||!navigator.onLine)return false
 function csBlock(){if(!window.__PWA||!STATS.url)return "";const on=!!lsGet("kb.csOn",false),c=CS.st();
   const when=c.last?new Date(c.last).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"Not yet";
   return '<h3 style="margin:22px 0 8px">Cloud sync</h3>'+(on?
-    '<div class="muted small" style="margin-bottom:10px"><b>On.</b> Your entries are also kept in Kharcha Book\'s cloud database, linked to '+esc(curEmail()||"your Google email")+', and synced both ways. An entry added on another phone, or added for you by your assistant, shows up here on its own. Last sync: '+esc(when)+'</div>'+
+    '<div class="muted small" style="margin-bottom:10px"><b>On.</b> Your entries and udhaar are also kept in Kharcha Book\'s cloud database, linked to '+esc(curEmail()||"your Google email")+', and synced both ways. An entry added on another phone, or added for you by your assistant, shows up here on its own. Last sync: '+esc(when)+'</div>'+
     (c.err?'<div class="banner" style="background:var(--bad-soft);margin-bottom:10px">Last time there was a problem: '+esc(c.err)+'</div>':"")+
     '<div class="row"><button class="btn" id="csnow">Sync now</button><button class="btn ghost" id="csoff">Turn off cloud sync</button></div>':
     '<div class="muted small" style="margin-bottom:10px">Off. Turn on to also keep your entries in Kharcha Book\'s cloud database and sync them both ways, so entries added on another phone, or by your assistant, show up here on their own. Your entries are then stored on the app owner\'s server, linked to your Google email.</div><button class="btn" id="cson">Turn on cloud sync</button>')+
