@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="kb-build" content="adaa9e898a"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><title>Kharcha Book</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="kb-build" content="e60e0009c5"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style><title>Kharcha Book</title>
 <meta name="theme-color" content="#0F5B4C" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16201D" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1269,7 +1269,7 @@ async function requestPro(){if(!window.__PWA)return;
     lsSet("kb.plan",{e:curEmail(),plan:j.plan==="pro"?"pro":"free",req:j.req||"pending",t:Date.now(),k:j.key||((srvPlan()||{}).k)||""});
     render();if($("#scrim")&&$(".plantbl"))plansSheet();toast(j.plan==="pro"?"You already have Pro.":"Request sent. Pro turns on once it is approved.");if(j.plan!=="pro")setTimeout(()=>userPushSync(true),1200)}
   catch(e){toast(e.message==="need_tap"?"Google did not give permission. Tap again.":e.message)}}
-const APP_VERSION="1.22.0",APP_BUILD="15 Dec 2026";
+const APP_VERSION="1.23.0",APP_BUILD="15 Dec 2026";
 /* Check for update: ask the server for the newest page (skipping every cache), compare versions,
    and if newer put it into the app's cache and reload, so the update never depends on cache timing. */
 function verNum(v){return String(v||"").split(".").map(x=>+x||0).reduce((a,x)=>a*1000+x,0)}
@@ -2263,10 +2263,24 @@ function stmtFromPdf(lines,bank){const text=lines.join("\n");
 async function mailPdf(msg){const parts=[];(function walk(x){if(!x)return;if(/\.pdf$/i.test(x.filename||"")&&x.body&&x.body.attachmentId)parts.push(x);(x.parts||[]).forEach(walk)})(msg.payload);
   if(!parts.length)return null;const a=await (await gfetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+msg.id+"/attachments/"+parts[0].body.attachmentId)).json();
   const bin=atob(String(a.data||"").replace(/-/g,"+").replace(/_/g,"/"));const by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return by}
+/* one card spend seen twice: the bank alert on the day, and the statement line later.
+   The amounts can differ a little: fuel surcharge with GST (+1.18%), foreign-currency markup with GST (about +4%).
+   Same card, dates within 4 days, a small difference, and the same merchant (or both fuel with the surcharge gap). */
+const SAME_ALIAS=[["anthropic","claude"],["makemytrip","mmt"],["amazon","amzn"],["paytm","ptm"],["blinkit","blink"],["youtube","google"],["swiggy","bundl"],["zomato","zomt"]];
+const SAME_STOP=new Set("pvt ltd limited india the and upi payment payments bank card credit debit mumbai bangalore bengaluru gurgaon gurugram delhi noida new for from with fuel petrol station filling pump".split(" "));
+function spendWords(x){const w=new Set(norm(x).split(" ").filter(z=>z.length>=3&&!/^\d+$/.test(z)&&!SAME_STOP.has(z)));for(const g of SAME_ALIAS)if(g.some(a=>[...w].some(z=>z.startsWith(a))))g.forEach(a=>w.add("~"+a));return w}
+function cardOf(pm,bank){return !pm||(/card/i.test(pm)&&norm(pm).includes(bank))}
+function sameSpend(t,it){if(!(Math.abs(new Date(t.date)-new Date(it.date))<=4*864e5))return false;
+  const a=+t.amount,b=+it.amount;if(!(b>=a*0.98-1&&b<=a*1.045+2))return false;
+  const isFuel=x=>/\b(fuel|petrol|diesel|filling|energy|service station|auto|hpcl|bpcl|iocl|indian oil|bharat petroleum|hindustan petroleum|nayara|jio-bp|shell)\b/i.test(x);
+  if((t.cat==="fuel"||isFuel(t.desc||""))&&isFuel(it.desc||"")&&(Math.abs(b-a*1.0118)<=1||Math.abs(a-b*1.0118)<=1))return true;
+  const A=spendWords((t.desc||"")+" "+(t.notes||"")),B=spendWords(it.desc||"");for(const z of B)if(A.has(z))return true;return false}
 /* line-by-line check: statement lines missing from the app are added with their own category; payments are skipped */
 function stmtReconcile(bank,last4,ps,fallbackDate){const date=ps.date||fallbackDate;const prev=addMonths(monthOf(date),-1)+"-"+date.slice(8);
   const used=new Set(),add=[],fix=[],dues=[];const ds=ps.items.map(i=>i.date).sort();const lo=addDays(ds[0]||prev,-5),hi=addDays(ds[ds.length-1]||date,5);
   const app=txList().filter(t=>t.date>=lo&&t.date<=hi&&(t.type==="expense"||t.type==="refund"));
+  /* entries the user deleted: a statement line for the same spend must not bring it back */
+  const gone=trashTx().filter(t=>t.date>=lo&&t.date<=hi&&t.type==="expense"&&cardOf(t.pm,bank));
   const hasEmi=Object.values(st().recurring||{}).some(r=>r&&!r.removed&&/emi/i.test(r.name||""));
   const pmc={};app.forEach(t=>pmc[t.pm]=(pmc[t.pm]||0)+1);const pm=Object.keys(pmc).sort((a,b)=>pmc[b]-pmc[a])[0]||(bank.toUpperCase()+" credit card");
   const near=(a,b,d)=>Math.abs(new Date(a)-new Date(b))<=d*864e5;
@@ -2281,10 +2295,15 @@ function stmtReconcile(bank,last4,ps,fallbackDate){const date=ps.date||fallbackD
     let m=app.find(t=>!used.has(t.id)&&t.type==="expense"&&t.status!=="review"&&Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4));if(m){used.add(m.id);continue}
     /* foreign-currency estimates waiting in review get the exact rupee amount */
     m=app.find(t=>!used.has(t.id)&&t.status==="review"&&t.type==="expense"&&Math.abs(t.amount-it.amount)<=Math.max(30,it.amount*0.06)&&near(t.date,it.date,4));if(m){used.add(m.id);fix.push(Object.assign({},m,{amount:it.amount,status:"posted",notes:(m.notes?m.notes+" ":"")+"Exact amount from statement: "+inr(it.amount)+"."}));continue}
+    /* already added on the day from the bank alert, with a slightly different amount (fuel surcharge, forex markup):
+       keep that one entry and give it the amount the card really charged, never a second entry */
+    m=app.find(t=>!used.has(t.id)&&t.type==="expense"&&t.source!=="Statement"&&cardOf(t.pm,bank)&&sameSpend(t,it));
+    if(m){used.add(m.id);fix.push(Object.assign({},m,{amount:it.amount,status:"posted",notes:(m.notes?m.notes+" ":"")+"Card statement "+dShort(date)+": charged "+inr(it.amount)+" (alert said "+inr(m.amount)+")."}));continue}
+    if(gone.some(t=>Math.abs(t.amount-it.amount)<0.01&&near(t.date,it.date,4)||sameSpend(t,it)))continue;
     const rec=schedFor(monthOf(it.date)).concat(schedFor(monthOf(date))).find(x=>(x.status==="due"||x.status==="late")&&Math.abs(+x.r.amount-it.amount)<1&&/card/i.test(x.r.pm||"")&&norm(x.r.pm||"").includes(bank)&&!dues.includes(x));if(rec){dues.push(rec);continue}
     const fee=/\b(gst|igst|cgst|sgst|fee|charge|interest|finance|late|overlimit|markup|surcharge)\b/i.test(it.desc);
     add.push({id:"st-"+bank+"-"+it.date+"-"+Math.round(it.amount*100),date:it.date,type:"expense",amount:it.amount,desc:it.desc||"Card charge",cat:fee?"other":guessCat(it.desc,"expense"),pm,source:"Statement",status:"posted",notes:"Card statement "+dShort(date)+": in statement, missing in app"+(fee?" (bank charge/GST)":"")+".",tags:["statement"],createdAt:Date.now()})}
-  const have=new Set(allTx().map(t=>t.id));return {add:add.filter(t=>!have.has(t.id)),fix,dues}}
+  const have=new Set(allTx().concat(trashTx()).map(t=>t.id));return {add:add.filter(t=>!have.has(t.id)),fix,dues}}
 function pdfPwSheet(){const m=lsGet("kb.pdfPw",{})||{};const need=lsGet("kb.stNeedPw",{})||{};const banks=[...new Set(["icici","sbi"].concat(Object.keys(m),Object.keys(need)))];
   openSheet('<div class="shead"><h3>Statement PDF passwords</h3>'+closeBtn+'</div><div class="muted small" style="margin-bottom:12px">Passwords stay only on this phone and are never sent anywhere. The app opens card statement PDFs from Gmail and matches every line. Any spend missing in the app is added with its category.</div>'+
   banks.map(b=>'<div class="field"><label for="pw-'+esc(b)+'">'+esc(b.toUpperCase())+' card'+(need[b]==="wrong"?' <span class="badge b-rev">wrong password?</span>':need[b]?' <span class="badge b-rev">password needed</span>':'')+'</label><input class="inp pw" type="password" autocomplete="off" data-b="'+esc(b)+'" id="pw-'+esc(b)+'" value="'+esc(m[b]||"")+'"></div>').join("")+
@@ -2322,6 +2341,8 @@ async function gmailScan(interactive){if(_gmBusy||!GM.on())return 0;_gmBusy=true
       /* already typed by hand or pasted from SMS: put it in review instead of counting twice */
       const same=txList().filter(o=>o.type===t.type&&Math.abs(o.amount-t.amount)<0.005&&o.mailId!==t.mailId);
       if(same.some(o=>o.date===t.date))continue;
+      /* the card statement already brought this spend in (with the exact charged amount): do not add it again */
+      if(t.type==="expense"&&/card/i.test(t.pm||"")&&txList().some(o=>o.source==="Statement"&&o.type==="expense"&&cardOf(t.pm,(norm(o.pm).match(/\b(sbi|icici|hdfc|axis|kotak|amex|idfc|indusind|rbl|hsbc|onecard|federal|bob)\b/)||[])[1]||"~")&&sameSpend(t,o)))continue;
       if(same.some(o=>Math.abs(new Date(o.date)-new Date(t.date))<=864e5))t.status="review";
       delete t._ts;add.push(t)}
     if(add.length)await writeTxs(add);
